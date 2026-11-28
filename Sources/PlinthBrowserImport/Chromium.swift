@@ -53,23 +53,27 @@ enum ChromiumReader {
         var out: [ImportedVisit] = []
         var lastFailure: ImportFailure?
         for profile in profiles {
-            do throws(ImportFailure) {
-                out += try withDatabaseCopy(profile.folder.appendingPathComponent("History"), source: source, what: "history") { db throws(ImportFailure) in
-                    var visits: [ImportedVisit] = []
-                    try query(db, """
-                        SELECT u.url, u.title, v.visit_time FROM visits v JOIN urls u ON u.id = v.url
-                        WHERE (u.url LIKE 'http://%' OR u.url LIKE 'https://%')
-                        ORDER BY v.visit_time DESC LIMIT \(limit)
-                        """, source: source, what: "history") { row in
-                        guard let url = httpURL(text(row, 0)) else { return }
-                        visits.append(ImportedVisit(title: text(row, 1), url: url, date: date(chromeTime: sqlite3_column_int64(row, 2))))
-                    }
-                    return visits
-                }
-            } catch { lastFailure = error }
+            do throws(ImportFailure) { out += try visits(in: profile.folder, source: source, limit: limit) }
+            catch { lastFailure = error }
         }
         if out.isEmpty, let lastFailure { throw lastFailure }
         return Array(out.sorted { $0.date > $1.date }.prefix(limit))
+    }
+
+    /// One profile's newest `limit` visits, newest first.
+    static func visits(in folder: URL, source: ImportSource, limit: Int) throws(ImportFailure) -> [ImportedVisit] {
+        try withDatabaseCopy(folder.appendingPathComponent("History"), source: source, what: "history") { db throws(ImportFailure) in
+            var visits: [ImportedVisit] = []
+            try query(db, """
+                SELECT u.url, u.title, v.visit_time FROM visits v JOIN urls u ON u.id = v.url
+                WHERE (u.url LIKE 'http://%' OR u.url LIKE 'https://%')
+                ORDER BY v.visit_time DESC LIMIT \(limit)
+                """, source: source, what: "history") { row in
+                guard let url = httpURL(text(row, 0)) else { return }
+                visits.append(ImportedVisit(title: text(row, 1), url: url, date: date(chromeTime: sqlite3_column_int64(row, 2))))
+            }
+            return visits
+        }
     }
 
     /// The profiles that have `file`, or a failure that says why there are none.

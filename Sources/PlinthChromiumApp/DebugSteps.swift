@@ -14,9 +14,9 @@ import PlinthSidebar
 /// minikey · eval <expr> · zoom [in|out|reset] · setting <name> on|off · private <url> · quit
 ///
 /// Bookmarks, history, import, passwords and sync (DebugFeatureSteps.swift): bookmark · bookmarks · history ·
-/// bmstate · historycount · clearhistory · import <browser> · pw add|list|answer|pending|delete|clear … ·
+/// bmstate · historycount · clearhistory · import <browser> · arcimport [choices] · arcstate · pw add|list|answer|pending|delete|clear … ·
 /// pwimport <browser> · pwcsv <file> · pwfocus <css> · pwtype <css> <text> · pwsubmit <css> · pwvalue <css> ·
-/// sync · syncon · syncoff · syncpeer · syncnow · shot <png> · settingsat <section>
+/// sync · syncon · syncoff · syncpeer · syncnow · shot <png> · settingsat <section> · settingssize <w> <h>
 ///
 /// The welcome guide and peek (DebugWelcomePeekSteps.swift): welcome [card] · welcomestate · welcomenext ·
 /// welcomeback · welcomego <card> · welcomeskip · welcomeimport · welcomekey <key> · peek <url> · peekstate · peekopen ·

@@ -78,6 +78,11 @@ from the Plinth package's `PlinthImport`, which isn't in `PlinthCore`) reads Saf
 (Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium; every profile) and the Firefox family (Firefox, Zen;
 the profile last used), and password CSVs from any of them, Apple Passwords, 1Password or Bitwarden.
 
+Arc has an import of its own. `ArcImport.read` gives its sidebar (spaces, favourites, pinned and open
+tabs, folders), profiles, extensions and search engine. `ArcSidebarImport` walks that and places it
+through the `ArcDestination` protocol (`ArcDestination.swift`); today's implementation puts everything on
+the one bar. Optionally, cookies are decrypted with Arc's Keychain key and stored through CEF.
+
 Passwords are Plinth's own (`PlinthPasswords`, Keychain service `app.plinth.chromium.passwords`);
 Chromium's password manager is switched off. The Mac's page script is adapted in
 `ChromiumPasswordScript`: the renderer helper runs it in each http(s) frame when the frame's script

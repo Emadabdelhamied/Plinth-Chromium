@@ -79,6 +79,23 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)chromiumVersion;
 @end
 
+/// A cookie to put into a profile, for importing sign-ins from another browser. Never logged.
+@interface PCEFCookie : NSObject
+/// With a leading dot for a cookie subdomains share, without for one host only.
+@property (copy) NSString *host;
+@property (copy) NSString *name;
+@property (copy) NSString *value;
+@property (copy) NSString *path;
+@property BOOL isSecure;
+@property BOOL isHTTPOnly;
+/// nil for a session cookie.
+@property (copy, nullable) NSDate *expires;
+/// Chromium's database numbers: -1 unspecified, 0 none, 1 lax, 2 strict.
+@property NSInteger sameSite;
+/// 0 low, 1 medium, 2 high.
+@property NSInteger priority;
+@end
+
 /// A Chromium profile (CEF request context).
 @interface PCEFProfile : NSObject
 /// The persistent default profile (cookies, extensions, history).
@@ -91,6 +108,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Sets one Chromium preference. `value` is an NSNumber (bool, integer or double), an NSString, or an
 /// NSDictionary of those. Returns NO, and logs, when Chromium refuses it.
 - (BOOL)setPreference:(NSString *)name value:(id)value;
+/// Stores cookies, replacing any with the same name, host and path, then writes them to disk.
+/// `completion` runs once on the main thread with how many Chromium accepted.
+- (void)storeCookies:(NSArray<PCEFCookie *> *)cookies completion:(void (^)(NSInteger stored))completion
+    NS_SWIFT_NAME(storeCookies(_:completion:));
 @end
 
 typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {

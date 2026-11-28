@@ -35,12 +35,16 @@ extension DebugSteps {
             log("cleared \(app.clearHistory(since: nil)) entries; now \(store.history.count)")
         case "import":
             guard app.isScratchProfile, let source = ImportSource(rawValue: arg) else { log("import: needs a scratch profile and a browser"); return true }
+            // Arc has a sidebar to place as well, as in Settings.
+            if source == .arc { await arcStep("arcimport", "", app); return true }
             do {
                 let report = try await ImportService.run(source, bookmarks: true, history: true, into: store, bookmarkStore: app.bookmarks, home: app.importHome)
                 log("import \(arg): bookmarks=\(report.bookmarksImported) history=\(report.historyImported) notes=\(report.notes)")
             } catch {
                 log("import \(arg) failed: \((error as? ImportFailure)?.message ?? "\(error)")")
             }
+        case "arcimport", "arcstate":
+            await arcStep(command, arg, app)
         case "installed":
             log("installed: \(ImportService.installedSources(home: app.importHome).map(\.rawValue)) "
                 + ImportSource.allCases.map { "\($0.rawValue)=\(ImportService.profiles($0, home: app.importHome).map(\.name))" }.joined(separator: " "))
@@ -148,6 +152,9 @@ extension DebugSteps {
             task.arguments = [String(ProcessInfo.processInfo.processIdentifier), arg]
             try? task.run()
             while task.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+        case "settingssize":
+            let size = arg.split(separator: " ").compactMap { Double($0) }
+            if size.count == 2, let window = SettingsWindowController.shared?.window { window.setContentSize(NSSize(width: size[0], height: size[1])) }
         case "settingsat":
             app.showSettings()
             SettingsWindowController.shared?.select(section: arg)
@@ -155,6 +162,47 @@ extension DebugSteps {
             return await runWelcomeOrPeek(command, arg, app)
         }
         return true
+    }
+
+    /// arcimport [pins tabs history bookmarks search signins]: Arc's import with those choices (the
+    /// defaults with none). arcstate: how much of each the store now holds. Both log counts only, so
+    /// they are safe to run against real data on a scratch profile.
+    private static func arcStep(_ command: String, _ arg: String, _ app: ChromiumApp) async {
+        let store = app.store!
+        guard app.isScratchProfile else { log("\(command): needs a scratch profile"); return }
+        if command == "arcstate" {
+            let open = store.windows.reduce(0) { $0 + $1.sites.reduce(0) { $0 + $1.pages.count } }
+            log("arcstate: pins=\(store.pins.count) pinFolders=\(store.pinFolders.count) openPages=\(open) "
+                + "shelf=\(store.shelf.reduce(0) { $0 + $1.pages.count }) bookmarks=\(app.bookmarks.bookmarks.count) "
+                + "bookmarkFolders=\(app.bookmarks.folders.count) history=\(store.history.count) "
+                + "loadedPages=\(store.windows.flatMap { $0.sites.flatMap(\.pages) }.filter { app.pool.existing($0.id) != nil }.count) "
+                + "search=\(app.settings.value.searchEngine.kind.rawValue)")
+            return
+        }
+        do throws(ImportFailure) {
+            let data = try ArcImport.read(home: app.importHome)
+            let s = data.sidebar
+            log("arc found: profiles=\(data.profiles.count) spaces=\(s.spaces.count) favourites=\(s.favouriteTabs.count) "
+                + "pinned=\(s.pinnedTabs.count) folders=\(s.folderCount) unpinned=\(s.unpinnedTabs.count) "
+                + "webTabs=\((s.favouriteTabs + s.pinnedTabs + s.unpinnedTabs).filter(\.isWeb).count) "
+                + "customTitles=\((s.favouriteTabs + s.pinnedTabs + s.unpinnedTabs).filter { $0.customTitle != nil }.count) "
+                + "unsupported=\(s.unsupported.values.reduce(0, +)) missing=\(s.missingItems) noAddress=\(s.tabsWithoutAddress) "
+                + "archived=\(data.archived.count) visits=\(data.visitCount) bookmarks=\(data.bookmarkCount) "
+                + "logins=\(data.loginCount) cookies=\(data.cookieCount) extensions=\(data.extensions.count) "
+                + "search=\(data.searchEngine?.engine.kind.rawValue ?? "-") themes=\(s.spaces.filter { $0.theme?.primary != nil }.count) "
+                + "icons=\(s.spaces.filter { $0.icon != nil }.count) sidebarRead=\(data.sidebarFailure == nil)")
+            var choices = ArcImportChoices()
+            let words = Set(arg.split(separator: " ").map(String.init))
+            if !words.isEmpty {
+                choices = ArcImportChoices(pins: words.contains("pins"), openTabs: words.contains("tabs"),
+                                           history: words.contains("history"), bookmarks: words.contains("bookmarks"),
+                                           searchEngine: words.contains("search"), signIns: words.contains("signins"))
+            }
+            let outcome = try await app.importArc(data, choices)
+            log("arc imported: \(outcome.sidebar) history=\(outcome.history) bookmarks=\(outcome.bookmarks) cookies=\(outcome.cookies)")
+        } catch {
+            log("\(command) failed: \(error.message)")
+        }
     }
 
     /// Another device on the same in-memory server: it pins a site, visits a page and keeps one open, then
