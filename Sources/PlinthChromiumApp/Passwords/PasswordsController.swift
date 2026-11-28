@@ -32,7 +32,7 @@ final class PasswordsController {
     let model: PasswordsModel
     unowned let app: ChromiumApp
     /// One coordinator per page, so a login waiting for its outcome stays with the page it was typed in.
-    private var coordinators: [PageID: (coordinator: PasswordsCoordinator, prompts: PagePasswordPrompts)] = [:]
+    private var coordinators: [PageID: (coordinator: PasswordsCoordinator, prompts: PagePasswordPrompts, profile: ProfileID?)] = [:]
     /// Scripted test launches: the answer the save prompt gives without showing.
     var debugAnswer: SaveChoice?
 
@@ -103,13 +103,14 @@ final class PasswordsController {
     func pageClosed(_ page: PageID) { coordinators[page] = nil }
 
     private func coordinator(for page: PageID) -> PasswordsCoordinator {
-        if let existing = coordinators[page] { return existing.coordinator }
+        // A page can change profile while Plinth keeps it (shelved, then restored into another).
+        let profile = app.store.profileID(ofPage: page)
+        if let existing = coordinators[page], existing.profile == profile { return existing.coordinator }
         let prompts = PagePasswordPrompts(page: page, controller: self)
         // The page fills from, and saves to, its own profile.
-        let coordinator = PasswordsCoordinator(vault: vault(for: app.store.profileID(ofPage: page)), preferences: preferences,
-                                               prompts: prompts)
+        let coordinator = PasswordsCoordinator(vault: vault(for: profile), preferences: preferences, prompts: prompts)
         coordinator.savedHook = { [model] in model.reload() }
-        coordinators[page] = (coordinator, prompts)
+        coordinators[page] = (coordinator, prompts, profile)
         return coordinator
     }
 

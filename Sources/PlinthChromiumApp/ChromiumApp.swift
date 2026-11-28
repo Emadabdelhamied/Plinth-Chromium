@@ -489,11 +489,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// A tab an extension opened: it belongs in a space on the extension's profile.
     func openStray(_ url: URL, profilePath: String) {
         guard let window = keyWindowID else { return }
-        if let profile = profileRegistry.id(ofPath: profilePath), !store.isPrivate(window: window),
-           store.activeSpace(in: window)?.profile != profile,
-           let space = store.spaces.first(where: { $0.profile == profile }) {
-            switchSpace(space.id, in: window)
-        }
+        showSpace(onProfileAt: profilePath, in: window)
         openInNewPage(url, in: window)
     }
 

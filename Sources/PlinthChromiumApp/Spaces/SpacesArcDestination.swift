@@ -21,19 +21,26 @@ final class SpacesArcDestination: ArcDestination {
     /// Arc space id -> the Plinth space it became, remembered between imports.
     private var known: [String: UUID]
     private let remember: ([String: UUID]) -> Void
+    /// Arc profile folder -> the Plinth profile it became.
+    private var knownProfiles: [String: UUID]
+    private let rememberProfiles: ([String: UUID]) -> Void
     private var spaces: [String: SpaceID] = [:]
     private var opened: [SpaceID: Int] = [:]
 
     init(store: BrowserStore, bookmarks: BookmarkStore, window: WindowID, profileNames: [String: String],
-         known: [String: UUID] = [:], remember: @escaping ([String: UUID]) -> Void = { _ in }) {
+         known: [String: UUID] = [:], remember: @escaping ([String: UUID]) -> Void = { _ in },
+         knownProfiles: [String: UUID] = [:], rememberProfiles: @escaping ([String: UUID]) -> Void = { _ in }) {
         self.store = store; self.bookmarks = bookmarks; self.window = window
         self.profileNames = profileNames; self.known = known; self.remember = remember
+        self.knownProfiles = knownProfiles; self.rememberProfiles = rememberProfiles
     }
 
     convenience init(app: ChromiumApp, data: ArcImport, window: WindowID) {
         self.init(store: app.store, bookmarks: app.bookmarks, window: window,
                   profileNames: Dictionary(data.profiles.map { ($0.folderName, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                  known: app.prefs.value.arcSpaces) { map in app.prefs.update { $0.arcSpaces = map } }
+                  known: app.prefs.value.arcSpaces, remember: { map in app.prefs.update { $0.arcSpaces = map } },
+                  knownProfiles: app.prefs.value.arcProfiles,
+                  rememberProfiles: { map in app.prefs.update { $0.arcProfiles = map } })
     }
 
     // MARK: Profiles
@@ -42,11 +49,17 @@ final class SpacesArcDestination: ArcDestination {
     /// that no longer exists), otherwise the one with its name, made if need be.
     func profile(forFolder folder: String) -> ProfileID? {
         guard folder != "Default", !folder.isEmpty, let name = profileNames[folder] else { return nil }
-        let wanted = name == "Default" ? folder : name
-        if let existing = store.profiles.first(where: { $0.name.caseInsensitiveCompare("Arc: \(wanted)") == .orderedSame }) {
-            return existing.id
-        }
-        return store.createProfile(name: "Arc: \(wanted)")
+        if let uuid = knownProfiles[folder], store.profile(ProfileID(uuid)) != nil { return ProfileID(uuid) }
+        let wanted = Self.profileName(name, folder: folder)
+        let id = store.profiles.first { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }?.id
+            ?? store.createProfile(name: wanted)
+        knownProfiles[folder] = id.raw
+        rememberProfiles(knownProfiles)
+        return id
+    }
+
+    static func profileName(_ arcName: String, folder: String) -> String {
+        "Arc: \(arcName == "Default" ? folder : arcName)"
     }
 
     // MARK: ArcDestination
@@ -160,9 +173,10 @@ final class SpacesArcDestination: ArcDestination {
 extension ChromiumApp {
     /// The Plinth profile an Arc profile folder was imported as; the default when it wasn't.
     func arcProfile(forFolder folder: String) -> ProfileID? {
-        guard folder != "Default", let found = ImportService.profiles(.arc, home: importHome).first(where: { $0.folderName == folder })
-        else { return nil }
-        let wanted = found.name == "Default" ? folder : found.name
-        return store.profiles.first { $0.name.caseInsensitiveCompare("Arc: \(wanted)") == .orderedSame }?.id
+        guard folder != "Default" else { return nil }
+        if let uuid = prefs.value.arcProfiles[folder], store.profile(ProfileID(uuid)) != nil { return ProfileID(uuid) }
+        guard let found = ImportService.profiles(.arc, home: importHome).first(where: { $0.folderName == folder }) else { return nil }
+        let wanted = SpacesArcDestination.profileName(found.name, folder: folder)
+        return store.profiles.first { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }?.id
     }
 }

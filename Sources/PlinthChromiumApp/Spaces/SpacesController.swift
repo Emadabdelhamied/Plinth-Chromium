@@ -116,6 +116,14 @@ extension ChromiumApp {
         return allControllers.first { !$0.isPrivate }
     }
 
+    /// Moves a window to a space on the profile in the folder at `path`, unless it is on one already.
+    func showSpace(onProfileAt path: String?, in window: WindowID) {
+        guard let path, let profile = profileRegistry.id(ofPath: path), !store.isPrivate(window: window),
+              store.activeSpace(in: window)?.profile != profile,
+              let space = store.spaces.first(where: { $0.profile == profile }) else { return }
+        switchSpace(space.id, in: window)
+    }
+
     // MARK: Editing
 
     func newSpace(in window: WindowID) {

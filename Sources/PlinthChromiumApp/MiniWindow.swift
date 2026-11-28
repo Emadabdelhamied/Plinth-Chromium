@@ -210,7 +210,7 @@ final class MiniWindowController: NSObject, NSWindowDelegate, PCEFBrowserDelegat
         // Scripted popups (sign-in windows) keep their own small window and their opener.
         if disposition == .popup { return false }
         // A link that wants a new page opens in a main window, where pages live.
-        if let target = URL(string: url) { app.openFromMiniWindow(target) }
+        if let target = URL(string: url) { app.openFromMiniWindow(target, profilePath: browser.profile.path) }
         return true
     }
 
@@ -362,6 +362,8 @@ extension ChromiumApp {
         let url = MiniPromotion.address(current: browser.address, initial: mini.initialURL)
         mini.window.close()
         let target = mainWindowForMini()
+        // The page keeps its cookies and history: it goes to a space on its own profile.
+        showSpace(onProfileAt: browser.profile.path, in: target)
         pool.offerForAdoption(browser, url: url)
         store.openPage(url: url, in: target, select: true, opener: nil)
         // Not taken (the store picked an existing page): that browser is closed and the page shows as usual.
@@ -370,9 +372,10 @@ extension ChromiumApp {
         controller(for: target)?.refreshContent()
     }
 
-    /// A link in a mini window that asked for a new page.
-    func openFromMiniWindow(_ url: URL) {
+    /// A link in a mini window that asked for a new page. It opens on the mini window's profile.
+    func openFromMiniWindow(_ url: URL, profilePath: String? = nil) {
         let target = mainWindowForMini()
+        showSpace(onProfileAt: profilePath, in: target)
         store.openPage(url: url, in: target, select: true, opener: nil)
         controller(for: target)?.window.makeKeyAndOrderFront(nil)
     }

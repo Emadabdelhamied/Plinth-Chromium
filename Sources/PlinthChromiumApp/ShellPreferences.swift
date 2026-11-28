@@ -17,6 +17,8 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var profilesToRemove: Set<UUID> = []
     /// Arc space id -> the space it was imported as, so importing again finds it.
     public var arcSpaces: [String: UUID] = [:]
+    /// Arc profile folder -> the profile it was imported as, which may since have been renamed.
+    public var arcProfiles: [String: UUID] = [:]
 
     public init() {}
 
@@ -29,6 +31,7 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         suggestGroups = (try? c.decode(Bool.self, forKey: .suggestGroups)) ?? true
         profilesToRemove = (try? c.decode(Set<UUID>.self, forKey: .profilesToRemove)) ?? []
         arcSpaces = (try? c.decode([String: UUID].self, forKey: .arcSpaces)) ?? [:]
+        arcProfiles = (try? c.decode([String: UUID].self, forKey: .arcProfiles)) ?? [:]
     }
 }
 
