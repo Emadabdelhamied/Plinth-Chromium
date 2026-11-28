@@ -11,6 +11,7 @@
 //
 // With Global Privacy Control on, it also makes navigator.globalPrivacyControl true in every frame.
 #include <map>
+#include <set>
 #include <string>
 
 #include "include/cef_app.h"
@@ -102,6 +103,28 @@ private:
     IMPLEMENT_REFCOUNTING(PasswordPost);
 };
 
+/// Plinth's extension browsers (toolbar popups), by identifier.
+std::set<int> gExtensionBrowsers;
+
+/// Under Chrome's own popup `chrome.tabs.getCurrent` finds no tab, and extensions size and behave by
+/// that (a password manager would think it was opened in a tab). Plinth's popup is a browser of its
+/// own that Chromium does give a tab number, so the answer is made Chrome's again.
+// Chromium adds its APIs after this runs, so the change is made as the page's markup arrives, before
+// any of its scripts (the parser lets observers run first).
+const char *kPopupScript =
+    "(() => { const patch = () => { const tabs = globalThis.chrome && chrome.tabs;"
+    "   if (!tabs || !tabs.getCurrent) return false;"
+    "   const getCurrent = function getCurrent(callback) {"
+    "     if (typeof callback === 'function') { queueMicrotask(() => callback(undefined)); return; }"
+    "     return Promise.resolve(undefined); };"
+    "   Object.defineProperty(tabs, 'getCurrent', {value: getCurrent, configurable: true, writable: true, enumerable: true});"
+    "   return true; };"
+    " if (patch()) return;"
+    " const observer = new MutationObserver(() => { if (patch()) observer.disconnect(); });"
+    " observer.observe(document, {childList: true, subtree: true});"
+    " document.addEventListener('DOMContentLoaded', () => observer.disconnect(), {once: true});"
+    " })();";
+
 /// The media script for each browser (from OnBrowserCreated's extra_info).
 std::map<int, std::string> gMediaScripts;
 
@@ -130,6 +153,7 @@ public:
     CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
 
     void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra) override {
+        if (extra && extra->HasKey("plinth.extension")) gExtensionBrowsers.insert(browser->GetIdentifier());
         if (extra && extra->HasKey("plinth.media")) gMediaScripts[browser->GetIdentifier()] = extra->GetString("plinth.media").ToString();
         if (!extra || !extra->HasKey("plinth.passwords")) return;
         PasswordConfig &config = gPasswordConfigs[browser->GetIdentifier()];
@@ -139,6 +163,7 @@ public:
     }
 
     void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override {
+        gExtensionBrowsers.erase(browser->GetIdentifier());
         gMediaScripts.erase(browser->GetIdentifier());
         auto it = gPasswordConfigs.find(browser->GetIdentifier());
         if (it != gPasswordConfigs.end() && --it->second.live <= 0) gPasswordConfigs.erase(it);
@@ -150,6 +175,12 @@ public:
             CefRefPtr<CefV8Value> ignored;
             CefRefPtr<CefV8Exception> exception;
             context->Eval(kGlobalPrivacyControlScript, CefString(), 0, ignored, exception);
+        }
+        if (gExtensionBrowsers.count(browser->GetIdentifier()) && frame->IsMain() &&
+            frame->GetURL().ToString().rfind("chrome-extension://", 0) == 0) {
+            CefRefPtr<CefV8Value> ignored;
+            CefRefPtr<CefV8Exception> exception;
+            context->Eval(kPopupScript, CefString(), 0, ignored, exception);
         }
         auto media = gMediaScripts.find(browser->GetIdentifier());
         if (media != gMediaScripts.end() && IsWebAddress(frame->GetURL().ToString())) {

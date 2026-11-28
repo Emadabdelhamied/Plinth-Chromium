@@ -131,7 +131,19 @@ typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {
        frameURL:(NSString *)frameURL isMainFrame:(BOOL)isMainFrame;
 /// A message from the media script in one of the page's frames (see `mediaScript`).
 - (void)browser:(PCEFBrowser *)browser mediaMessage:(NSDictionary *)message frameURL:(NSString *)frameURL;
+/// The size an extension browser's contents want (its popup fits itself to them).
+- (void)browser:(PCEFBrowser *)browser preferredSizeChanged:(NSSize)size;
 @end
+
+typedef NS_ENUM(NSInteger, PCEFBrowserKind) {
+    /// A page: Chrome style, so extensions see it as a tab, in a window of its own.
+    PCEFBrowserKindPage,
+    /// An extension's own surface (its toolbar popup, or a hidden page Plinth asks things of). Alloy
+    /// style, so extensions don't count it as a tab or a window: the page in front stays the active tab
+    /// for them, as it does under Chrome's own popup. It reports the size its contents want, and
+    /// `window.close()` closes it.
+    PCEFBrowserKindExtension,
+};
 
 /// One page: a Chrome-style browser in a frameless window of its own.
 ///
@@ -140,7 +152,9 @@ typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {
 /// child above its own window, over the space its chrome leaves for the page.
 @interface PCEFBrowser : NSObject
 - (instancetype)initWithURL:(NSString *)url profile:(PCEFProfile *)profile
-                   delegate:(id<PCEFBrowserDelegate>)delegate NS_DESIGNATED_INITIALIZER;
+                   delegate:(id<PCEFBrowserDelegate>)delegate kind:(PCEFBrowserKind)kind NS_DESIGNATED_INITIALIZER;
+/// A page.
+- (instancetype)initWithURL:(NSString *)url profile:(PCEFProfile *)profile delegate:(id<PCEFBrowserDelegate>)delegate;
 - (instancetype)init NS_UNAVAILABLE;
 
 @property (weak, nullable) id<PCEFBrowserDelegate> delegate;
@@ -183,6 +197,13 @@ typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {
 - (void)sendScrollAt:(NSPoint)point deltaX:(CGFloat)deltaX deltaY:(CGFloat)deltaY;
 /// The main frame's plain text (Chromium's own text dump, no structure), or nil.
 - (void)readPlainText:(void (^)(NSString *_Nullable text))completion;
+/// Calls one DevTools protocol method on this page's own session (no debugging port is involved).
+/// `completion` runs once on the main thread with the method's result, or with nil and why it failed
+/// (also when the page goes away, or no answer comes within `timeout` seconds).
+- (void)callDevToolsMethod:(NSString *)method params:(nullable NSDictionary *)params timeout:(NSTimeInterval)timeout
+                completion:(void (^)(NSDictionary *_Nullable result, NSString *_Nullable error))completion;
+/// Events that session sends (after a call above has started it), on the main thread.
+@property (nonatomic, copy, nullable) void (^devToolsEventHandler)(NSString *method, NSDictionary *params);
 /// A JPEG of what the page shows (Chromium's DevTools screenshot), or nil if it can't be taken.
 - (void)captureSnapshot:(void (^)(NSData *_Nullable jpeg))completion;
 /// Shows the page's window as a child above `parent`, filling `frame` (screen coordinates) with its
@@ -191,6 +212,10 @@ typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {
 - (void)attachTo:(nullable NSWindow *)parent frame:(NSRect)frame cornerRadius:(CGFloat)cornerRadius;
 /// Gives the page keyboard focus.
 - (void)focus;
+/// Makes Chromium treat this page's window as the active one, whichever window has the keyboard, so
+/// extensions' "the active tab" is this page. NO gives that up, but it stays the one last active.
+/// Passing NO right after YES just records which page is in front.
+- (void)setActsAsActiveWindow:(BOOL)active;
 /// Closes the browser for good. The delegate gets browserDidClose: when Chromium is done.
 - (void)close;
 @end

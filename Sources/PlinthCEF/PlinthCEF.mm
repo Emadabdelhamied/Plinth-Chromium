@@ -16,6 +16,7 @@
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_id_mappers.h"
+#include "include/cef_parser.h"
 #include "include/cef_process_message.h"
 #include "include/cef_values.h"
 #include "include/cef_request_context.h"
@@ -141,6 +142,8 @@ static void FloatWindowOverPlinth(NSWindow *ns, NSSize size) {
 }
 
 static int gLiveBrowsers = 0;
+/// Extension browsers Plinth has closed that Chromium hasn't finished with yet.
+static NSMutableSet *gClosing;
 /// When Chromium started, to tell its own session restore apart from windows opened later.
 static CFAbsoluteTime gLaunchTime = 0;
 static bool gQuitWhenClosed = false;
@@ -525,6 +528,8 @@ static CefRefPtr<CefValue> CefValueFromNSObject(id object) {
 - (void)_hostActivated;
 - (BOOL)_hostCanClose;
 - (void)_evaluationFinished:(int)requestID value:(nullable id)value;
+- (void)_closesItself;
+- (void)_preferredSize:(NSSize)size;
 @property (readwrite, copy) NSString *address;
 @property (readwrite, copy) NSString *title;
 @property (readwrite) BOOL isLoading;
@@ -689,9 +694,18 @@ public:
         return false;
     }
     void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
+    // window.close() in an extension's popup closes it.
+    bool DoClose(CefRefPtr<CefBrowser>) override {
+        [owner_ _closesItself];
+        return false;
+    }
     void OnBeforeClose(CefRefPtr<CefBrowser>) override {
         [owner_ _destroyed];
         NoteBrowserClosed();
+    }
+    bool OnAutoResize(CefRefPtr<CefBrowser>, const CefSize &size) override {
+        [owner_ _preferredSize:NSMakeSize(size.width, size.height)];
+        return true;
     }
 
     // Request
@@ -780,12 +794,12 @@ private:
 
 class BrowserViewDelegate : public CefBrowserViewDelegate {
 public:
-    explicit BrowserViewDelegate(PCEFBrowser *owner) : owner_(owner) {}
+    BrowserViewDelegate(PCEFBrowser *owner, cef_runtime_style_t style) : owner_(owner), style_(style) {}
 
     void OnBrowserCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowser> browser) override {
         [owner_ _created:browser];
     }
-    cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+    cef_runtime_style_t GetBrowserRuntimeStyle() override { return style_; }
     ChromeToolbarType GetChromeToolbarType(CefRefPtr<CefBrowserView>) override { return CEF_CTT_NONE; }
 
     CefRefPtr<CefBrowserViewDelegate> GetDelegateForPopupBrowserView(CefRefPtr<CefBrowserView>,
@@ -795,6 +809,7 @@ public:
 
 private:
     __weak PCEFBrowser *owner_;
+    cef_runtime_style_t style_;
     IMPLEMENT_REFCOUNTING(BrowserViewDelegate);
 };
 
@@ -864,10 +879,51 @@ private:
     IMPLEMENT_REFCOUNTING(DevToolsResultObserver);
 };
 
+/// Hands each DevTools method result on a browser back to the call that is waiting for it.
+class DevToolsCalls : public CefDevToolsMessageObserver {
+public:
+    std::map<int, void (^)(NSDictionary *, NSString *)> pending;
+    void (^events)(NSString *, NSDictionary *) = nil;
+
+    void OnDevToolsEvent(CefRefPtr<CefBrowser>, const CefString &method, const void *params, size_t params_size) override {
+        if (!events) return;
+        NSData *data = params ? [NSData dataWithBytes:params length:params_size] : nil;
+        id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSDictionary *dictionary = [json isKindOfClass:NSDictionary.class] ? json : @{};
+        void (^handler)(NSString *, NSDictionary *) = events;
+        NSString *name = NSStringFromCef(method);
+        dispatch_async(dispatch_get_main_queue(), ^{ handler(name, dictionary); });
+    }
+
+    void OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int message_id, bool success, const void *result,
+                                size_t result_size) override {
+        if (!pending.count(message_id)) return;
+        NSData *data = result ? [NSData dataWithBytes:result length:result_size] : nil;
+        id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSDictionary *dictionary = [json isKindOfClass:NSDictionary.class] ? json : @{};
+        NSString *message = [dictionary[@"message"] isKindOfClass:NSString.class] ? dictionary[@"message"] : nil;
+        Finish(message_id, success ? dictionary : nil, success ? nil : (message ?: @"The call failed."));
+    }
+
+    /// Answers one call, once, on the next turn of the main queue.
+    void Finish(int message_id, NSDictionary *result, NSString *error) {
+        auto it = pending.find(message_id);
+        if (it == pending.end()) return;
+        void (^done)(NSDictionary *, NSString *) = it->second;
+        pending.erase(it);
+        dispatch_async(dispatch_get_main_queue(), ^{ done(result, error); });
+    }
+    void FailAll() {
+        while (!pending.empty()) Finish(pending.begin()->first, nil, @"The page closed.");
+    }
+    IMPLEMENT_REFCOUNTING(DevToolsCalls);
+};
+
 /// The borderless window that holds one page's browser view.
 class HostWindowDelegate : public CefWindowDelegate {
 public:
-    HostWindowDelegate(PCEFBrowser *owner, CefRefPtr<CefBrowserView> view) : owner_(owner), view_(view) {}
+    HostWindowDelegate(PCEFBrowser *owner, CefRefPtr<CefBrowserView> view, cef_runtime_style_t style)
+        : owner_(owner), view_(view), style_(style) {}
 
     void OnWindowCreated(CefRefPtr<CefWindow> window) override {
         window->AddChildView(view_);
@@ -886,11 +942,12 @@ public:
     bool CanMaximize(CefRefPtr<CefWindow>) override { return false; }
     bool CanMinimize(CefRefPtr<CefWindow>) override { return false; }
     CefRect GetInitialBounds(CefRefPtr<CefWindow>) override { return CefRect(-20000, -20000, 800, 600); }
-    cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+    cef_runtime_style_t GetWindowRuntimeStyle() override { return style_; }
 
 private:
     __weak PCEFBrowser *owner_;
     CefRefPtr<CefBrowserView> view_;
+    cef_runtime_style_t style_;
     IMPLEMENT_REFCOUNTING(HostWindowDelegate);
 };
 
@@ -917,12 +974,27 @@ bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, C
     double _pendingZoom;
     /// Scripts sent to the renderer and waiting for an answer, by request number.
     NSMutableDictionary<NSNumber *, void (^)(id)> *_evaluations;
+    CefRefPtr<DevToolsCalls> _devTools;
+    CefRefPtr<CefRegistration> _devToolsRegistration;
+    PCEFBrowserKind _kind;
+    /// An extension browser's page called window.close(): its window may close.
+    BOOL _closingItself;
+    /// Set while Chromium is told about a key window that isn't one (setActsAsActiveWindow:).
+    BOOL _pretendingKey;
 }
 
 static int gNextEvaluationID = 1;
+/// Well above the numbers CEF hands out itself, so a screenshot's automatic id never collides.
+static int gNextDevToolsMessageID = 1000000;
 
 - (instancetype)initWithURL:(NSString *)url profile:(PCEFProfile *)profile delegate:(id<PCEFBrowserDelegate>)delegate {
+    return [self initWithURL:url profile:profile delegate:delegate kind:PCEFBrowserKindPage];
+}
+
+- (instancetype)initWithURL:(NSString *)url profile:(PCEFProfile *)profile delegate:(id<PCEFBrowserDelegate>)delegate
+                       kind:(PCEFBrowserKind)kind {
     if ((self = [super init])) {
+        _kind = kind;
         _profile = profile;
         _delegate = delegate;
         _address = [url copy];
@@ -931,15 +1003,21 @@ static int gNextEvaluationID = 1;
         CefBrowserSettings settings;
         // The renderer helper reads the password and media scripts from here (OnBrowserCreated's extra_info).
         CefRefPtr<CefDictionaryValue> extra = nullptr;
-        if (gPasswordScript.length || gMediaScript.length) extra = CefDictionaryValue::Create();
-        if (gPasswordScript.length) {
+        BOOL scripted = kind == PCEFBrowserKindPage;
+        if (scripted && (gPasswordScript.length || gMediaScript.length)) extra = CefDictionaryValue::Create();
+        if (extra && gPasswordScript.length) {
             extra->SetString("plinth.passwords", CefFromNSString(gPasswordScript));
             extra->SetBool("plinth.passwords.test", gPasswordTestMode);
         }
-        if (gMediaScript.length) extra->SetString("plinth.media", CefFromNSString(gMediaScript));
+        if (extra && gMediaScript.length) extra->SetString("plinth.media", CefFromNSString(gMediaScript));
+        if (kind == PCEFBrowserKindExtension) {
+            extra = CefDictionaryValue::Create();
+            extra->SetBool("plinth.extension", true);   // see PlinthChromiumHelper/main.mm
+        }
+        cef_runtime_style_t style = kind == PCEFBrowserKindExtension ? CEF_RUNTIME_STYLE_ALLOY : CEF_RUNTIME_STYLE_CHROME;
         _browserView = CefBrowserView::CreateBrowserView(_client, CefFromNSString(url), settings, extra,
-                                                         profile->_context, new BrowserViewDelegate(self));
-        CefWindow::CreateTopLevelWindow(new HostWindowDelegate(self, _browserView));
+                                                         profile->_context, new BrowserViewDelegate(self, style));
+        CefWindow::CreateTopLevelWindow(new HostWindowDelegate(self, _browserView, style));
     }
     return self;
 }
@@ -950,7 +1028,7 @@ static int gNextEvaluationID = 1;
     NSWindow *ns = [handle isKindOfClass:NSWindow.class] ? handle : [(NSView *)handle window];
     ns.excludedFromWindowsMenu = YES;
     ns.hasShadow = NO;
-    ns.identifier = @"plinth.page";
+    ns.identifier = _kind == PCEFBrowserKindExtension ? @"plinth.extension" : @"plinth.page";
     _hostWindow = ns;
     [self.delegate browserHostWindowReady:self];
 }
@@ -960,11 +1038,47 @@ static int gNextEvaluationID = 1;
     _hostWindow = nil;
 }
 
-- (void)_hostActivated { [self.delegate browserDidActivate:self]; }
+- (void)_hostActivated { if (!_pretendingKey) [self.delegate browserDidActivate:self]; }
 
 - (BOOL)_hostCanClose {
     // Only Plinth closes a page's window, and only through -close (which then closes the browser too).
-    return _closed;
+    // An extension's popup may also close itself.
+    return _closed || _closingItself;
+}
+
+- (void)_closesItself {
+    if (_kind == PCEFBrowserKindExtension) _closingItself = YES;
+}
+
+- (void)_sized {
+    if (_browser && _kind == PCEFBrowserKindExtension) {
+        // Chrome's own limits for a toolbar popup.
+        _browser->GetHost()->SetAutoResizeEnabled(true, CefSize(25, 25), CefSize(800, 600));
+    }
+}
+
+- (void)_preferredSize:(NSSize)size {
+    if ([self.delegate respondsToSelector:@selector(browser:preferredSizeChanged:)]) {
+        [self.delegate browser:self preferredSizeChanged:size];
+    }
+}
+
+- (void)setActsAsActiveWindow:(BOOL)active {
+    NSWindow *ns = _hostWindow;
+    // A window that really has the keyboard is active, and must not be told otherwise. (Saying again
+    // that it is active does no harm, and puts it back as the one last active.)
+    if (!ns || _closed || (!active && ns.isKeyWindow)) return;
+    // Views learns of activation from its window's delegate; the same calls AppKit would make.
+    id<NSWindowDelegate> delegate = ns.delegate;
+    NSNotification *note = [NSNotification
+        notificationWithName:active ? NSWindowDidBecomeKeyNotification : NSWindowDidResignKeyNotification object:ns];
+    NSWindow *keyboard = NSApp.keyWindow;
+    _pretendingKey = YES;
+    if (active && [delegate respondsToSelector:@selector(windowDidBecomeKey:)]) [delegate windowDidBecomeKey:note];
+    if (!active && [delegate respondsToSelector:@selector(windowDidResignKey:)]) [delegate windowDidResignKey:note];
+    _pretendingKey = NO;
+    // The keyboard stays where it was.
+    if (keyboard && NSApp.keyWindow != keyboard) [keyboard makeKeyWindow];
 }
 
 - (void)attachTo:(NSWindow *)parent frame:(NSRect)frame cornerRadius:(CGFloat)cornerRadius {
@@ -993,20 +1107,28 @@ static int gNextEvaluationID = 1;
 
 - (void)_created:(CefRefPtr<CefBrowser>)browser {
     _browser = browser;
+    if (_closed) {   // closed before Chromium had made it
+        browser->GetHost()->CloseBrowser(true);
+        return;
+    }
     if (_pendingURL) {
         browser->GetMainFrame()->LoadURL(CefFromNSString(_pendingURL));
         _pendingURL = nil;
     }
     if (_pendingZoom != 0) browser->GetHost()->SetZoomLevel(_pendingZoom);
+    [self _sized];
 }
 
 - (void)_destroyed {
     [self _failEvaluations];
+    [self _endDevToolsCalls];
     _browser = nullptr;
     _client = nullptr;
     if (_host) _host->Close();
     _browserView = nullptr;
     [self.delegate browserDidClose:self];
+    PCEFBrowser *keep = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [gClosing removeObject:keep]; });
 }
 
 - (BOOL)isCreated { return _browser != nullptr; }
@@ -1117,6 +1239,51 @@ static int gNextEvaluationID = 1;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kEvalTimeout), dispatch_get_main_queue(), ^{ once(nil); });
 }
 
+- (void)callDevToolsMethod:(NSString *)method params:(NSDictionary *)params timeout:(NSTimeInterval)timeout
+                completion:(void (^)(NSDictionary *, NSString *))completion {
+    void (^done)(NSDictionary *, NSString *) = [completion copy];
+    CefRefPtr<CefDictionaryValue> arguments = nullptr;
+    if (params && [NSJSONSerialization isValidJSONObject:params]) {
+        NSData *json = [NSJSONSerialization dataWithJSONObject:params options:0 error:nil];
+        CefRefPtr<CefValue> value = json ? CefParseJSON(json.bytes, json.length, JSON_PARSER_RFC) : nullptr;
+        if (value && value->GetType() == VTYPE_DICTIONARY) arguments = value->GetDictionary();
+    }
+    if (!_browser || _closed || (params && !arguments)) {
+        dispatch_async(dispatch_get_main_queue(), ^{ done(nil, @"The page isn't ready."); });
+        return;
+    }
+    [self _observeDevTools];
+    int messageID = gNextDevToolsMessageID++;
+    CefRefPtr<DevToolsCalls> calls = _devTools;
+    calls->pending[messageID] = done;
+    if (_browser->GetHost()->ExecuteDevToolsMethod(messageID, CefFromNSString(method), arguments) == 0) {
+        calls->Finish(messageID, nil, @"The call was refused.");
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        calls->Finish(messageID, nil, @"No answer in time.");
+    });
+}
+
+- (void)_observeDevTools {
+    if (_devTools || !_browser) return;
+    _devTools = new DevToolsCalls();
+    _devTools->events = _devToolsEventHandler;
+    _devToolsRegistration = _browser->GetHost()->AddDevToolsMessageObserver(_devTools);
+}
+
+- (void)setDevToolsEventHandler:(void (^)(NSString *, NSDictionary *))handler {
+    _devToolsEventHandler = [handler copy];
+    if (_devTools) _devTools->events = _devToolsEventHandler;
+}
+
+- (void)_endDevToolsCalls {
+    CefRefPtr<DevToolsCalls> calls = _devTools;
+    _devToolsRegistration = nullptr;
+    _devTools = nullptr;
+    if (calls) calls->FailAll();
+}
+
 - (void)captureSnapshot:(void (^)(NSData *))completion {
     __block void (^done)(NSData *) = [completion copy];
     if (!_browser || _closed) {
@@ -1153,6 +1320,12 @@ static int gNextEvaluationID = 1;
     if (_closed) return;
     _closed = YES;
     PLog([NSString stringWithFormat:@"close browser created=%d host=%d", _browser != nullptr, _host != nullptr]);
+    // An extension browser's window asks its owner before it closes, so the owner must outlive the
+    // shell letting go. (Chromium closes a page's window without asking.)
+    if (_kind == PCEFBrowserKindExtension) {
+        if (!gClosing) gClosing = [NSMutableSet set];
+        [gClosing addObject:self];
+    }
     if (_browser) {
         _browser->GetHost()->CloseBrowser(true);
     } else {
