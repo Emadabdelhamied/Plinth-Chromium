@@ -77,6 +77,9 @@ public enum ActionRouter {
         case .movePage(let id, let index): store.movePage(id, toIndex: index)
         case .splitPages(let dragged, let target):
             if dragged != target { store.split(target, with: dragged, in: windowID) }
+        case .moveSiteToSpace(let id, let space): store.moveSite(id, toSpace: space)
+        case .movePinToSpace(let id, let space): store.movePin(id, toSpace: space)
+        case .setPinShared(let id, let shared): store.setPinShared(id, shared)
         }
     }
 

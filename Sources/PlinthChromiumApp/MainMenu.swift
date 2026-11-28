@@ -93,6 +93,10 @@ enum MainMenu {
         add(site, "Pin Site", #selector(ChromiumApp.menuPinSite(_:)), "p", [.command, .shift], target: app)
         add(site, "Put Away", #selector(ChromiumApp.menuPutAway(_:)), "e", [.command, .shift], target: app)
 
+        let spaces = NSMenuItem(title: SpacesMenu.title, action: nil, keyEquivalent: "")
+        spaces.submenu = app.spacesMenu.build()
+        main.addItem(spaces)
+
         let extensions = submenu(main, "Extensions")
         add(extensions, "Manage Extensions", #selector(ChromiumApp.menuManageExtensions(_:)), "", target: app)
         add(extensions, "Get Extensions…", #selector(ChromiumApp.menuGetExtensions(_:)), "", target: app)

@@ -27,6 +27,8 @@ import PlinthSidebar
 /// groupnever · groupson
 /// The command bar (DebugSearchSteps.swift): location · type <text> · up · down · return [cmd|option] ·
 /// head <query> · newwindow · window <n> · minimise <n> · closewindow <n> · tabs · appearance light|dark
+/// Spaces (Spaces/DebugSpaceSteps.swift): spaces · space new|switch|next|prev|move|profile|editor|save|delete|
+/// colour <…> · sharepin · link <url> [bundle id]
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -94,7 +96,7 @@ enum DebugSteps {
                 w.center()
             }
         case "clearshelf":
-            app.clearShelf()
+            app.clearShelf(in: wid)
         case "undoshelf":
             app.undoClearShelf()
         case "ask":
@@ -256,6 +258,7 @@ enum DebugSteps {
             NSApp.terminate(nil)
         default:
             if await runSearch(command, arg, app) { break }
+            if runSpaces(command, arg, app) { break }
             if await !runFeature(command, arg, app), !runGroups(command, arg, app) { log("unknown step \(command)") }
         }
         log("done \(command) \(arg)")

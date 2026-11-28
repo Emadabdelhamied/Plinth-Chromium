@@ -59,13 +59,19 @@ extension ChromiumApp {
         }
     }
 
-    /// "By meaning" results for the command bar and the shelf, after the keyword results.
-    func semanticResults(for query: String) async -> [SearchResult] {
+    /// "By meaning" results for the command bar and the shelf, after the keyword results. With
+    /// spaces, only pages from the history of `window`'s profile.
+    func semanticResults(for query: String, in window: WindowID? = nil) async -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard settings.value.semanticSearchEnabled, trimmed.count >= SemanticIndexing.minimumQueryLength,
               ai.availability.isAvailable else { return [] }
-        let matches = await ai.semanticSearch(trimmed, limit: 8)
-        return store.semanticResults(matches, excluding: store.search(trimmed, limit: 16), limit: 4)
+        var matches = await ai.semanticSearch(trimmed, limit: 8)
+        if let window, !store.profiles.isEmpty {
+            let here = Set(store.history(profile: store.activeSpace(in: window)?.profile).map(\.url))
+            matches = matches.filter { here.contains($0.url) }
+        }
+        let found = store.semanticResults(matches, excluding: store.search(trimmed, limit: 16), limit: 4)
+        return window.map { store.namingSpaces(found, from: $0) } ?? found
     }
 
     /// Writes the semantic index before quitting (waits at most a second).

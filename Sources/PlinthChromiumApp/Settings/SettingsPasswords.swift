@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import PlinthBrowserImport
+import PlinthModel
 import PlinthPasswords
 
 struct PasswordsSettingsView: View {
@@ -16,6 +17,7 @@ struct PasswordsSettingsView: View {
     var body: some View {
         SettingsPage(title: "Passwords", subtitle: "Plinth keeps logins in your Mac's Keychain and fills them only on the exact site they were saved for. Chromium's own password manager is off, so only Plinth offers to save.") {
             savingCard
+            if !app.store.profiles.isEmpty { profileCard }
             ApplePasswordsCard(app: app)
             loginsCard
             if let draft { PasswordEditor(controller: controller, draft: draft, done: { finishEditing($0) }) }
@@ -34,6 +36,24 @@ struct PasswordsSettingsView: View {
                 SettingsRow(title: origin.displayHost, caption: "Never ask to save passwords here.") {
                     SettingsButton(title: "Remove") { controller.preferences.removeNever(origin) }
                 }
+            }
+        }
+    }
+
+    // MARK: Profiles
+
+    private var profileCard: some View {
+        SettingsCard(heading: "Profile") {
+            SettingsRow(title: "Show passwords for", caption: "Each profile keeps its own. The list, imports and Apple Passwords below use this one.") {
+                Picker("Profile", selection: Binding(get: { controller.shownProfile }, set: {
+                    draft = nil
+                    message = nil
+                    controller.show($0)
+                })) {
+                    Text("Default").tag(ProfileID?.none)
+                    ForEach(app.store.profiles) { profile in Text(profile.name).tag(Optional(profile.id)) }
+                }
+                .labelsHidden().fixedSize()
             }
         }
     }
@@ -347,13 +367,24 @@ private struct PasswordImportCards: View {
             switch outcome {
             case .failure(let error): failure = error
             case .success(let imported):
-                let logins = imported.compactMap { item -> Login? in
-                    guard let origin = WebOrigin(url: item.url) else { return nil }
-                    return Login(origin: origin, username: item.username, password: item.password, created: item.created ?? Date())
+                // Arc's profiles go to the Plinth profiles its spaces were imported with; everything
+                // else goes to the profile this page is showing.
+                var byProfile: [ProfileID?: [Login]] = [:]
+                var usable = 0
+                for item in imported {
+                    guard let origin = WebOrigin(url: item.url) else { continue }
+                    let profile = source == .arc ? app.arcProfile(forFolder: item.profile) : app.passwords.shownProfile
+                    byProfile[profile, default: []].append(Login(origin: origin, username: item.username, password: item.password,
+                                                                 created: item.created ?? Date()))
+                    usable += 1
                 }
-                let merged = app.passwords.vault.merge(logins)
+                var added = 0, duplicates = 0, failed = 0
+                for (profile, logins) in byProfile {
+                    let merged = app.passwords.vault(for: profile).merge(logins)
+                    added += merged.added; duplicates += merged.duplicates; failed += merged.failed
+                }
                 app.passwords.model.reload()
-                report(added: merged.added, duplicates: merged.duplicates, failed: merged.failed, skipped: imported.count - logins.count,
+                report(added: added, duplicates: duplicates, failed: failed, skipped: imported.count - usable,
                        from: source.displayName)
             }
         }

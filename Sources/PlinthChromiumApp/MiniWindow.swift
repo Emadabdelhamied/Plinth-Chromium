@@ -134,7 +134,7 @@ final class MiniWindowController: NSObject, NSWindowDelegate, PCEFBrowserDelegat
         caps.contentView = capsRoot
         window.addChildWindow(caps, ordered: .above)
 
-        browser = PCEFBrowser(url: url.absoluteString, profile: .shared, delegate: self)
+        browser = PCEFBrowser(url: url.absoluteString, profile: app.miniWindowProfile, delegate: self)
         layoutPage()
     }
 
@@ -326,7 +326,10 @@ struct PromotePill: View {
 
 extension ChromiumApp {
     /// A link from another app opens in a mini window with no bar.
-    func openFromOtherApp(_ url: URL) {
+    /// `app` is the bundle identifier of the app that asked, when macOS says.
+    func openFromOtherApp(_ url: URL, from sender: String? = nil) {
+        // A link a space claims opens there rather than in a mini window.
+        if openInClaimingSpace(url, from: sender) { return }
         let mini = MiniWindowController(app: self, url: url)
         miniWindows.append(mini)
         mini.window.makeKeyAndOrderFront(nil)

@@ -47,7 +47,7 @@ struct ArcImportCard: View {
         }
         let pinned = data.sidebar.favouriteTabs.count + data.sidebar.pinnedTabs.count
         let open = data.sidebar.unpinnedTabs.count
-        option("Favourites and pinned tabs", ArcImportCopy.pinsSummary(data.sidebar) + (pinned > 0 ? " They become pins." : ""),
+        option("Favourites and pinned tabs", ArcImportCopy.pinsSummary(data.sidebar) + (pinned > 0 ? " They become pins, in a space for each Arc space." : ""),
                \.pins, count: pinned)
         option("Open tabs", open == 0 ? "Arc has none below the divider."
                : ArcImportCopy.counted(open, "tab") + " from below the divider. They load when you select them.",

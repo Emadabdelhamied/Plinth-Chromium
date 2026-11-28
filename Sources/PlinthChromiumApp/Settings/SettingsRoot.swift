@@ -4,13 +4,14 @@ import PlinthPanels
 
 /// The sections, in sidebar order. The raw value is the stable id used by `select(section:)`.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, startup, appearance, loyalty, privacy, passwords, downloads, sync, ai, extensions, `import`, about
+    case general, startup, spaces, appearance, loyalty, privacy, passwords, downloads, sync, ai, extensions, `import`, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
         case .startup: "Startup & Pages"
+        case .spaces: "Spaces"
         case .appearance: "Appearance"
         case .loyalty: "Points & Levels"
         case .privacy: "Privacy & Security"
@@ -28,6 +29,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .startup: "house"
+        case .spaces: "square.stack"
         case .appearance: "paintbrush"
         case .loyalty: "rosette"
         case .privacy: "hand.raised"
@@ -73,6 +75,7 @@ struct SettingsRoot: View {
         switch navigation.selected {
         case .general: GeneralSettingsView(app: app)
         case .startup: StartupSettingsView(app: app)
+        case .spaces: SpacesSettingsView(app: app)
         case .appearance: AppearanceSettingsView(app: app)
         case .loyalty: LoyaltySettingsView(app: app)
         case .privacy: PrivacySettingsView(app: app)

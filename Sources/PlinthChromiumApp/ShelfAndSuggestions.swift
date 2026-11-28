@@ -7,8 +7,9 @@ import PlinthRules
 extension ChromiumApp {
     static let shelfUndoWindow: Duration = .seconds(15)
 
-    func clearShelf() {
-        guard store.clearShelf() > 0 else { return }
+    /// Clears the shelf `window` shows (its space's), or all of it.
+    func clearShelf(in window: WindowID? = nil) {
+        guard store.clearShelf(space: window.flatMap { store.window($0)?.spaceID }) > 0 else { return }
         shelfUndoTask?.cancel()
         shelfUndoTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.shelfUndoWindow)

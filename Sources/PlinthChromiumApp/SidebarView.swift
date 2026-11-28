@@ -32,26 +32,29 @@ struct SidebarHost: View {
                               canGoForward: selected.map(app.pool.canGoForward) ?? false,
                               isLoading: selected.map(app.pool.isLoading) ?? false)
         let palette = ShellPalette(scheme, isPrivate: controller.isPrivate)
+        let accent = app.spaceAccent(in: windowID, scheme)
+        let space = app.store.activeSpace(in: windowID)
+        let spaces = app.store.spaces
         let downloads = app.downloads.list
         let finished = app.downloads.justFinished.flatMap { id in downloads.items.first { $0.id == id }?.filename }
         SidebarView(
             model: SidebarModel(input),
             collapsed: collapsed,
             palette: palette,
-            accent: app.accent(scheme),
+            accent: accent,
             current: page.map { SidebarView.Current(name: $0.name, url: $0.url, key: app.identity.key(for: $0.url)) },
             nav: nav,
             progress: selected.flatMap { app.pool.progress[$0] },
             groups: app.store.groups(in: windowID),
             suggestion: app.visibleGroupSuggestion(for: windowID).map { suggestion in
-                AnyView(SidebarGroupSuggestion(suggestion: suggestion, palette: palette, accent: app.accent(scheme),
+                AnyView(SidebarGroupSuggestion(suggestion: suggestion, palette: palette, accent: accent,
                                                icon: { favicons.image(for: $0) },
                                                onGroup: { app.store.showGroup(app.store.acceptSuggestion(suggestion), in: windowID) },
                                                onNotNow: { app.notNow(suggestion) },
                                                onNeverSuggest: { app.stopSuggestingGroups(declining: suggestion) }))
             },
             focusedGroup: state?.focusedGroup,
-            shelfCount: controller.isPrivate ? 0 : app.store.shelf.count,
+            shelfCount: app.store.shelf(in: windowID).count,
             downloads: SidebarView.Downloads(running: downloads.running, bar: downloads.barState, justFinished: finished),
             listFolders: app.prefs.value.listFolders,
             leavesRoomForTrafficLights: !inFlyout,
@@ -70,7 +73,27 @@ struct SidebarHost: View {
             onSettings: { app.showSettings() },
             onBookmarks: { controller.toggleBookmarks() },
             onHistory: { controller.toggleHistory() },
-            extensions: AnyView(ExtensionsButton(app: app, controller: controller, palette: palette))
+            extensions: AnyView(ExtensionsButton(app: app, controller: controller, palette: palette)),
+            // Which space's pages these are: a change slides the column across.
+            spaceID: space?.id,
+            spaceDirection: chrome.spaceDirection,
+            // The name shows once there is more than one space to tell apart.
+            spaceHeader: space.flatMap { spaces.count > 1 ? AnyView(SidebarSpaceHeader(app: app, window: windowID, space: $0, palette: palette)) : nil },
+            spaceBar: space == nil ? nil : AnyView(SidebarSpaceBar(app: app, window: windowID, palette: palette)),
+            railSpace: space.map { current in
+                AnyView(Menu {
+                    ForEach(spaces) { other in Button(other.name) { app.switchSpace(other.id, in: windowID) } }
+                    Divider()
+                    SpaceMenuItems(app: app, window: windowID, space: current)
+                } label: {
+                    SpaceIcon(space: current, size: 13).foregroundStyle(accent)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(accent.opacity(0.16)))
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help(current.name))
+            },
+            otherSpaces: spaces.filter { $0.id != space?.id }.map { BarSpaceTarget(id: $0.id, name: $0.name) },
+            sharedPins: spaces.count < 2 ? nil : Set(app.store.pins(in: windowID).filter(\.isShared).map(\.id))
         )
         // The rail opens the full sidebar over the page while the pointer rests on it.
         .onHover { inside in
@@ -126,6 +149,14 @@ struct SidebarView: View {
     let onBookmarks: () -> Void
     let onHistory: () -> Void
     let extensions: AnyView
+    var spaceID: SpaceID? = nil
+    var spaceDirection = 1
+    var spaceHeader: AnyView? = nil
+    var spaceBar: AnyView? = nil
+    var railSpace: AnyView? = nil
+    var otherSpaces: [BarSpaceTarget] = []
+    /// The pins shown in every space; nil when there is only one space.
+    var sharedPins: Set<SiteID>? = nil
 
     @State private var openFolder: UUID?
     @State private var closedListFolders: Set<UUID> = []
@@ -155,7 +186,8 @@ struct SidebarView: View {
             addressField.padding(.horizontal, 10).padding(.top, 4)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !model.pins.isEmpty { pinned.padding(.horizontal, 10).padding(.top, 14) }
+                    if let spaceHeader { spaceHeader.padding(.horizontal, 10).padding(.top, 10) }
+                    if !model.pins.isEmpty { pinned.padding(.horizontal, 10).padding(.top, spaceHeader == nil ? 14 : 8) }
                     if !groups.isEmpty { groupChips.padding(.top, 14) }
                     if let suggestion {
                         suggestion.padding(.horizontal, 10).padding(.top, 12)
@@ -174,7 +206,13 @@ struct SidebarView: View {
                 }
             }
             .scrollIndicators(.never)
+            .id(spaceID)
+            .transition(.asymmetric(insertion: .move(edge: spaceDirection > 0 ? .trailing : .leading),
+                                    removal: .move(edge: spaceDirection > 0 ? .leading : .trailing))
+                .combined(with: .opacity))
+            .clipped()
             downloadsArea
+            if let spaceBar { spaceBar.overlay(alignment: .top) { Rectangle().fill(palette.hairline).frame(height: 1).padding(.horizontal, 12) } }
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -385,6 +423,11 @@ struct SidebarView: View {
         }
         if pin.folderID != nil { Button("Remove from Folder") { onAction(.removePinFromFolder(pin.id)) } }
         Divider()
+        moveToSpace { .movePinToSpace(pin.id, $0) }
+        if let sharedPins {
+            Toggle("Show in All Spaces", isOn: Binding(get: { sharedPins.contains(pin.id) },
+                                                       set: { onAction(.setPinShared(pin.id, $0)) }))
+        }
         Button("Unpin") { onAction(.unpin(pin.id)) }
     }
 
@@ -735,8 +778,18 @@ struct SidebarView: View {
         Button("Pin") { onAction(.pinSite(site.id)) }
         if !site.isSingle { Button(site.isFolded ? "Unfold" : "Fold") { onAction(.toggleFold(site.id)) } }
         Divider()
+        moveToSpace { .moveSiteToSpace(site.id, $0) }
         Button("Put Away") { onAction(.shelveSite(site.id)) }
         Button("Close \(site.isSingle ? "Page" : "All \(site.pages.count) Pages")") { onAction(.closeSite(site.id)) }
+    }
+
+    @ViewBuilder
+    private func moveToSpace(_ action: @escaping (SpaceID) -> BarAction) -> some View {
+        if !otherSpaces.isEmpty {
+            Menu("Move to Space") {
+                ForEach(otherSpaces) { space in Button(space.name) { onAction(action(space.id)) } }
+            }
+        }
     }
 
     @ViewBuilder
@@ -865,6 +918,7 @@ struct SidebarView: View {
                 .padding(.vertical, 6)
             }
             .scrollIndicators(.never)
+            if let railSpace { railSpace }
             iconButton("plus", help: "New page (⌘T)") { onAction(.newPage) }
             downloadsButton
             badged(shelfCount) { iconButton("tray", help: "Shelf (⇧⌘L)") { onAction(.openShelf) } }

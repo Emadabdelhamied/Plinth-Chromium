@@ -13,6 +13,10 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var listFolders: Set<UUID> = []
     /// Offer to group sites used together (GroupSuggestions.swift).
     public var suggestGroups = true
+    /// Profiles deleted in Settings whose folders go at the next launch (Spaces/ProfileRegistry.swift).
+    public var profilesToRemove: Set<UUID> = []
+    /// Arc space id -> the space it was imported as, so importing again finds it.
+    public var arcSpaces: [String: UUID] = [:]
 
     public init() {}
 
@@ -23,6 +27,8 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         sidebarCollapsed = (try? c.decode(Bool.self, forKey: .sidebarCollapsed)) ?? false
         listFolders = (try? c.decode(Set<UUID>.self, forKey: .listFolders)) ?? []
         suggestGroups = (try? c.decode(Bool.self, forKey: .suggestGroups)) ?? true
+        profilesToRemove = (try? c.decode(Set<UUID>.self, forKey: .profilesToRemove)) ?? []
+        arcSpaces = (try? c.decode([String: UUID].self, forKey: .arcSpaces)) ?? [:]
     }
 }
 

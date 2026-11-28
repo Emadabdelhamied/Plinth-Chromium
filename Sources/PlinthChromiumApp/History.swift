@@ -38,7 +38,7 @@ extension PanelLayer {
             icon: { app.pool.favicons.image(for: $0) },
             prepare: {
                 // Built off the main thread from a snapshot of the history.
-                let entries = app.store.history
+                let entries = app.store.history(profile: app.store.activeSpace(in: controller.windowID)?.profile)
                 let index = await Task.detached(priority: .userInitiated) { HistoryIndex(entries) }.value
                 return { filter in index.page(for: filter) }
             },

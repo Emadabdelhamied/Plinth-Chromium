@@ -15,7 +15,8 @@ import PlinthStore
         var s = ArcSidebar()
         s.favourites = [ArcFavourites(profile: .standard, items: [.tab(tab("https://fav.example/"))])]
         s.spaces = [
-            ArcSpace(id: "S1", name: "Work", pinned: [
+            ArcSpace(id: "S1", name: "Work", icon: .emoji("💼"),
+                     theme: ArcTheme(colors: [ArcColor(red: 1, green: 0, blue: 0)]), pinned: [
                 .tab(tab("https://a.example/", custom: "My A")),
                 .folder(ArcFolder(id: "F1", name: "Reading", children: [
                     .tab(tab("https://b.example/")),
@@ -25,9 +26,9 @@ import PlinthStore
                 ])),
                 .tab(tab("chrome-extension://abc/page.html")),
             ], unpinned: [.tab(tab("https://today.example/1")), .tab(tab("https://today.example/2"))]),
-            ArcSpace(id: "S2", name: "Home", pinned: [
+            ArcSpace(id: "S2", name: "Uni", icon: .named("graduation"), profile: .custom(directory: "Profile 1"), pinned: [
                 .folder(ArcFolder(id: "F3", name: "Reading", children: [.tab(tab("https://d.example/"))])),
-                .tab(tab("https://fav.example/")),
+                .tab(tab("https://a.example/")),
             ]),
         ]
         return s
@@ -36,49 +37,75 @@ import PlinthStore
     private func rig() -> (BrowserStore, BookmarkStore, WindowID) {
         let store = BrowserStore(identity: SiteIdentity(), namer: PageNamer(), fader: ChromiumApp.fader(for: .standard),
                                  storageDirectory: nil)
-        return (store, BookmarkStore(storageDirectory: nil), store.createWindow())
+        let window = store.createWindow()
+        store.enableSpaces(name: "Home", icon: "house.fill")
+        return (store, BookmarkStore(storageDirectory: nil), window)
+    }
+
+    private func destination(_ store: BrowserStore, _ bookmarks: BookmarkStore, _ window: WindowID,
+                             known: [String: UUID] = [:], remember: @escaping ([String: UUID]) -> Void = { _ in }) -> SpacesArcDestination {
+        SpacesArcDestination(store: store, bookmarks: bookmarks, window: window,
+                             profileNames: ["Default": "Me", "Profile 1": "Student"], known: known, remember: remember)
     }
 
     private func run(_ s: ArcSidebar, _ store: BrowserStore, _ bookmarks: BookmarkStore, _ window: WindowID,
-                     pins: Bool = true, tabs: Bool = true) -> ArcSidebarReport {
+                     pins: Bool = true, tabs: Bool = true, into place: SpacesArcDestination? = nil) -> ArcSidebarReport {
         ArcSidebarImport.run(s, profileName: { $0.folderName }, pins: pins, tabs: tabs,
-                             into: SingleSpaceArcDestination(store: store, bookmarks: bookmarks, window: window))
+                             into: place ?? destination(store, bookmarks, window))
     }
 
-    private func pins(_ store: BrowserStore) -> [String] {
-        store.pins.map { $0.key.host + ($0.folder.map { "@" + $0.name } ?? "") }
+    private func pins(_ store: BrowserStore, _ space: String) -> [String] {
+        let id = store.spaces.first { $0.name == space }!.id
+        return store.pins.filter { $0.space == id }.map { $0.key.host + ($0.folder.map { "@" + $0.name } ?? "") }
     }
 
     private func bookmarkPaths(_ bookmarks: BookmarkStore) -> [String] {
         bookmarks.bookmarks.map { bookmarks.path(of: $0.folder).joined(separator: "/") + " " + $0.url.path }
     }
 
-    @Test func placesFavouritesPinsFoldersTabsAndBookmarks() {
+    @Test func eachArcSpaceBecomesASpaceWithItsPinsTabsAndProfile() {
         let (store, bookmarks, window) = rig()
         let report = run(sidebar(), store, bookmarks, window)
-        #expect(pins(store) == ["fav.example", "a.example", "b.example@Reading", "c.example@Reading / Later",
-                                "d.example@Home · Reading"])
-        #expect(store.pins[1].name == "My A")
+        #expect(store.spaces.map(\.name) == ["Home", "Work", "Uni"])
+        let work = store.spaces[1], uni = store.spaces[2]
+        #expect(work.icon == "💼")
+        #expect(work.colours == ["#FF0000"])
+        #expect(uni.icon == "graduationcap.fill")
+        #expect(work.profile == nil)
+        #expect(store.profile(uni.profile)?.name == "Arc: Student")
+        #expect(pins(store, "Work") == ["fav.example", "a.example", "b.example@Reading", "c.example@Reading / Later"])
+        // The same site can be pinned in two spaces, and two spaces' "Reading" folders stay apart.
+        #expect(pins(store, "Uni") == ["d.example@Reading", "a.example"])
+        // The favourite shows in every space on its profile, not on another's.
+        #expect(store.pins(visibleIn: store.spaces[0].id).map(\.key.host) == ["fav.example"])
+        #expect(!store.pins(visibleIn: uni.id).contains { $0.key.host == "fav.example" })
         #expect(bookmarkPaths(bookmarks) == ["Imported from Arc/Work/Reading /second"])
-        #expect(store.window(window)?.sites.flatMap(\.pages).map(\.url.path) == ["/1", "/2"])
+        // The tabs are in Work, and the window is still on Home with nothing loaded.
+        #expect(store.window(window)?.spaceID == store.spaces[0].id)
+        #expect(store.window(window)?.sites.isEmpty == true)
+        #expect(store.window(window)?.parked.first { $0.space == work.id }?.sites.flatMap(\.pages).map(\.url.path) == ["/1", "/2"])
         #expect(store.history.isEmpty)
-        #expect(report == ArcSidebarReport(spaces: 2, favouritePins: 1, pins: 4, pinFolders: 3, openTabs: 2, shelved: 0,
-                                           bookmarked: 1, alreadyThere: 1, notWeb: 1, splitViews: 0))
+        #expect(report == ArcSidebarReport(spaces: 2, favouritePins: 1, pins: 5, pinFolders: 3, openTabs: 2, shelved: 0,
+                                           bookmarked: 1, alreadyThere: 0, notWeb: 1, splitViews: 0))
         #expect(store.checkInvariants().isEmpty)
     }
 
     @Test func importingTwiceAddsNothing() {
         let (store, bookmarks, window) = rig()
-        _ = run(sidebar(), store, bookmarks, window)
-        let pinsBefore = store.pins, sitesBefore = store.window(window)!.sites, marks = bookmarks.bookmarks
-        let folders = bookmarks.folders
-        let again = run(sidebar(), store, bookmarks, window)
+        var map: [String: UUID] = [:]
+        _ = run(sidebar(), store, bookmarks, window, into: destination(store, bookmarks, window) { map = $0 })
+        // A space renamed since is still the same space.
+        var renamed = store.spaces[1]
+        renamed.name = "Day job"
+        store.updateSpace(renamed)
+        let spaces = store.spaces, pinsBefore = store.pins, stateBefore = store.window(window)!, marks = bookmarks.bookmarks
+        let again = run(sidebar(), store, bookmarks, window, into: destination(store, bookmarks, window, known: map))
         #expect(!again.addedAnything)
-        #expect(again.alreadyThere == 9)
+        #expect(store.spaces == spaces)
+        #expect(store.profiles.count == 1)
         #expect(store.pins == pinsBefore)
-        #expect(store.window(window)!.sites == sitesBefore)
+        #expect(store.window(window) == stateBefore)
         #expect(bookmarks.bookmarks == marks)
-        #expect(bookmarks.folders == folders)
         #expect(store.shelf.isEmpty)
     }
 
@@ -87,27 +114,28 @@ import PlinthStore
         _ = run(sidebar(), store, bookmarks, window, pins: false)
         #expect(store.pins.isEmpty)
         #expect(bookmarks.bookmarks.isEmpty)
-        #expect(store.window(window)?.sites.count == 1)
         let (other, marks, second) = rig()
         _ = run(sidebar(), other, marks, second, tabs: false)
-        #expect(other.window(second)?.sites.isEmpty == true)
-        #expect(other.pins.count == 5)
+        #expect(other.window(second)?.parked.isEmpty == true)
+        #expect(other.pins.count == 6)
     }
 
     @Test func overflowGoesToBookmarksAndTheShelfNotAway() {
         let (store, bookmarks, window) = rig()
         var s = ArcSidebar()
-        let many = SingleSpaceArcDestination.pinLimit + 3, open = SingleSpaceArcDestination.openLimit + 5
+        let many = SpacesArcDestination.pinLimit + 3, open = SpacesArcDestination.openLimit + 5
         s.spaces = [ArcSpace(id: "S", name: "Big",
                              pinned: (0..<many).map { .tab(tab("https://p\($0).example/")) },
                              unpinned: (0..<open).map { .tab(tab("https://t\($0).example/")) })]
-        let report = run(s, store, bookmarks, window)
-        #expect(report.pins == SingleSpaceArcDestination.pinLimit)
+        var map: [String: UUID] = [:]
+        let report = run(s, store, bookmarks, window, into: destination(store, bookmarks, window) { map = $0 })
+        #expect(report.pins == SpacesArcDestination.pinLimit)
         #expect(report.bookmarked == 3)
-        #expect(report.openTabs == SingleSpaceArcDestination.openLimit)
+        #expect(report.openTabs == SpacesArcDestination.openLimit)
         #expect(report.shelved == 5)
-        let again = run(s, store, bookmarks, window)
+        let again = run(s, store, bookmarks, window, into: destination(store, bookmarks, window, known: map))
         #expect(!again.addedAnything)
+        #expect(store.checkInvariants().isEmpty)
     }
 
     @Test func anotherDestinationHearsEverySpaceAndPath() {
@@ -123,7 +151,8 @@ import PlinthStore
         s.spaces[1].name = "Work"
         let recorder = Recorder()
         _ = ArcSidebarImport.run(s, profileName: { _ in "Me" }, pins: true, tabs: true, into: recorder)
-        #expect(Array(recorder.log.prefix(3)) == ["fav Default", "mark Favourites", "space Work"])
+        // Spaces first, so favourites have somewhere to go.
+        #expect(Array(recorder.log.prefix(4)) == ["space Work", "space Work", "fav Default", "mark Favourites"])
         #expect(recorder.log.contains("pin S1 Reading>Later"))
         #expect(recorder.log.contains("mark Work/Reading/Later"))
         // A second space of the same name gets a folder of its own.

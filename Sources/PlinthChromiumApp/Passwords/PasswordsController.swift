@@ -18,7 +18,15 @@ struct PasswordScriptMessage {
 /// Chromium's own password manager is turned off (see `ApplyPlinthPreferences` in PlinthCEF.mm).
 @MainActor
 final class PasswordsController {
-    let vault: PasswordVault
+    /// The default profile's logins.
+    let defaultVault: PasswordVault
+    /// Each other profile keeps its own.
+    private var profileVaults: [ProfileID: PasswordVault] = [:]
+    private let testing: Bool
+    /// The profile whose logins Settings lists, adds and imports.
+    private(set) var shownProfile: ProfileID?
+    /// The vault of `shownProfile`.
+    var vault: PasswordVault { vault(for: shownProfile) }
     let preferences: PasswordPreferences
     let authenticator: Authenticating
     let model: PasswordsModel
@@ -35,10 +43,39 @@ final class PasswordsController {
     init(app: ChromiumApp, storageDirectory: URL, testing: Bool, authenticator: Authenticating = DeviceAuthenticator()) {
         self.app = app
         let vault: PasswordVault = testing ? InMemoryVault() : KeychainVault(service: Self.keychainService)
-        self.vault = vault
+        defaultVault = vault
+        self.testing = testing
         preferences = PasswordPreferences(storageDirectory: storageDirectory)
         self.authenticator = authenticator
         model = PasswordsModel(vault: vault)
+    }
+
+    // MARK: Profiles
+
+    static func keychainService(for profile: ProfileID?) -> String {
+        profile.map { keychainService + "." + $0.raw.uuidString } ?? keychainService
+    }
+
+    func vault(for profile: ProfileID?) -> PasswordVault {
+        guard let profile else { return defaultVault }
+        if let existing = profileVaults[profile] { return existing }
+        let vault: PasswordVault = testing ? InMemoryVault() : KeychainVault(service: Self.keychainService(for: profile))
+        profileVaults[profile] = vault
+        return vault
+    }
+
+    /// Settings turns to another profile's logins.
+    func show(_ profile: ProfileID?) {
+        shownProfile = profile
+        model.use(vault)
+    }
+
+    /// Deletes a profile's logins along with the profile.
+    func removeProfile(_ profile: ProfileID) {
+        let doomed = vault(for: profile)
+        for login in (try? doomed.list()) ?? [] { try? doomed.delete(login.key) }
+        profileVaults[profile] = nil
+        if shownProfile == profile { show(nil) }
     }
 
     // MARK: Pages
@@ -68,7 +105,9 @@ final class PasswordsController {
     private func coordinator(for page: PageID) -> PasswordsCoordinator {
         if let existing = coordinators[page] { return existing.coordinator }
         let prompts = PagePasswordPrompts(page: page, controller: self)
-        let coordinator = PasswordsCoordinator(vault: vault, preferences: preferences, prompts: prompts)
+        // The page fills from, and saves to, its own profile.
+        let coordinator = PasswordsCoordinator(vault: vault(for: app.store.profileID(ofPage: page)), preferences: preferences,
+                                               prompts: prompts)
         coordinator.savedHook = { [model] in model.reload() }
         coordinators[page] = (coordinator, prompts)
         return coordinator
@@ -133,9 +172,14 @@ final class PasswordsController {
 final class PasswordsModel {
     private(set) var logins: [LoginSummary] = []
     private(set) var error: String?
-    @ObservationIgnored private let vault: PasswordVault
+    @ObservationIgnored private var vault: PasswordVault
 
     init(vault: PasswordVault) {
+        self.vault = vault
+        reload()
+    }
+
+    func use(_ vault: PasswordVault) {
         self.vault = vault
         reload()
     }

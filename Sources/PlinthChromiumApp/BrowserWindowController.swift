@@ -25,6 +25,8 @@ final class WindowChrome {
         case bookmark(id: UUID, isNew: Bool)
         /// Ask About This Page (⌘J, see Ask.swift).
         case ask
+        /// The space editor; nil makes a new space (Spaces/SpaceEditor.swift).
+        case space(SpaceID?)
     }
 
     var panel: Panel = .none
@@ -38,6 +40,10 @@ final class WindowChrome {
     /// Shown while the selected page's window is still being made.
     var pendingFrames: [CGRect] = []
     var extensionsMenuOpen = false
+    /// Which way the last space switch went (+1 to a later space), for the sidebar's slide.
+    var spaceDirection = 1
+    /// The dock's pages don't fit, so sideways scrolling over it belongs to them.
+    @ObservationIgnored var barScrolls = false
     /// The collapsed sidebar is showing in full over the page while the pointer is on it.
     var flyoutOpen = false
     /// A short message, such as pages being put away on the shelf.
@@ -81,6 +87,9 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     /// Pages currently placed under the hole, left to right.
     private(set) var shown: [PageID] = []
     private var frameSave: DispatchWorkItem?
+    /// Swipes between spaces (Spaces/SpaceSwipe.swift).
+    var swipe = SpaceSwipe()
+    var swipeMonitor: Any?
     /// Reads and sums up the page for the resume card.
     var resumeTask: Task<Void, Never>?
     /// The resume card's own small window, made on first use.
@@ -144,6 +153,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
             self.titleBarDoubleClicked()
             return nil
         }
+        installSpaceSwipe()
         observeStore()
         refreshContent()
     }
@@ -155,7 +165,9 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         switch geometry.layout {
         case .dock:
             // The extensions button sits at the top right.
+            // The space switcher sits beside the traffic lights.
             return point.x < (window.contentView?.bounds.width ?? 0) - 48
+                && point.x > 110 + CGFloat(app.store.spaces.count) * 30 + 110
         case .sidebar:
             let column = geometry.sidebarColumnWidth
             // Over the page's top margin, or the sidebar's header between the traffic lights and its buttons.
@@ -437,6 +449,13 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
                 store.recordSuggestionPick(url: resolved)
             case .search(let query): url = app.resolver.searchURL(for: query)
             }
+            // A new page for a website a space claims opens in that space.
+            if newPage || selected == nil, !isPrivate, case .url = app.resolver.resolve(trimmed),
+               let space = store.space(forLink: url, fromApp: nil), space != store.window(windowID)?.spaceID {
+                app.switchSpace(space, in: windowID)
+                store.openPage(url: url, in: windowID, select: true, opener: nil)
+                break
+            }
             open(url, newPage: newPage || selected == nil, replacing: selected)
         case .result(let result):
             store.recordSuggestionPick(result)
@@ -518,6 +537,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         window.removeChildWindow(overlay)
         overlay.orderOut(nil)
         if let titleClickMonitor { NSEvent.removeMonitor(titleClickMonitor) }
+        if let swipeMonitor { NSEvent.removeMonitor(swipeMonitor) }
+        swipeMonitor = nil
         titleClickMonitor = nil
         shown = []
         app.windowDidClose(windowID)

@@ -55,11 +55,16 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
     @discardableResult
     func browser(for page: Page) -> PCEFBrowser {
         if let b = browsers[page.id] { return b }
+        let profile = profileForPage(page.id)
         if let adopted = adoption.take(matching: page.url) {
-            adopt(adopted, as: page)
-            return adopted
+            // A browser on another profile can't hold this page: it is made afresh.
+            if adopted.profile === profile || adopted.profile.isPrivate {
+                adopt(adopted, as: page)
+                return adopted
+            }
+            adopted.close()
         }
-        let b = PCEFBrowser(url: page.url.absoluteString, profile: profileForPage(page.id), delegate: self)
+        let b = PCEFBrowser(url: page.url.absoluteString, profile: profile, delegate: self)
         register(b, as: page.id)
         return b
     }

@@ -33,39 +33,56 @@ extension ChromiumApp {
         return store.windows.first { !$0.isPrivate }?.id ?? store.createWindow()
     }
 
-    /// Imports what `choices` asks for from `data` (read with `ArcImport.read`). The sidebar goes to
-    /// `destination`; without one, to Plinth's one bar. Running it again adds nothing twice.
-    func importArc(_ data: ArcImport, _ choices: ArcImportChoices,
-                   destination: ArcDestination? = nil) async throws(ImportFailure) -> ArcImportOutcome {
+    /// Imports what `choices` asks for from `data` (read with `ArcImport.read`). Each Arc space
+    /// becomes a Plinth space, and each Arc profile besides the default one a Plinth profile.
+    /// Running it again adds nothing twice.
+    func importArc(_ data: ArcImport, _ choices: ArcImportChoices) async throws(ImportFailure) -> ArcImportOutcome {
         var outcome = ArcImportOutcome()
         var failures: [ImportFailure] = []
         let home = importHome
+        let place = SpacesArcDestination(app: self, data: data, window: arcImportWindow)
 
         if choices.pins || choices.openTabs {
             if let failure = data.sidebarFailure {
                 failures.append(failure)
                 outcome.notes.append("Arc's sidebar wasn't imported. " + failure.message)
             } else {
-                let place = destination ?? SingleSpaceArcDestination(store: store, bookmarks: bookmarks, window: arcImportWindow)
                 outcome.sidebar = ArcSidebarImport.run(data.sidebar, profileName: data.profileName,
                                                        pins: choices.pins, tabs: choices.openTabs, into: place)
-                outcome.notes += ArcImportCopy.sidebarNotes(outcome.sidebar, data: data, pins: choices.pins,
-                                                            oneBar: destination == nil)
+                outcome.notes += ArcImportCopy.sidebarNotes(outcome.sidebar, data: data, pins: choices.pins)
             }
         }
 
-        let wantsBookmarks = choices.bookmarks && data.bookmarkCount > 0
-        if choices.history || wantsBookmarks {
+        if choices.bookmarks && data.bookmarkCount > 0 {
             do {
-                let report = try await ImportService.run(.arc, bookmarks: wantsBookmarks, history: choices.history,
+                let report = try await ImportService.run(.arc, bookmarks: true, history: false,
                                                          into: store, bookmarkStore: bookmarks, home: home)
-                outcome.history = report.historyImported
                 outcome.bookmarks = report.bookmarksImported
                 outcome.notes += report.notes
             } catch {
                 let failure = error as? ImportFailure ?? ImportFailure(kind: .unreadable, message: "The import didn't finish.")
                 failures.append(failure)
                 outcome.notes.append(failure.message)
+            }
+        }
+
+        if choices.history {
+            let cap = BrowserStore.importHistoryCap
+            let read = await Task.detached { () -> Result<[(profile: ArcProfile, visits: [ImportedVisit])], ImportFailure> in
+                do throws(ImportFailure) { return .success(try ArcImport.history(home: home, limit: cap)) }
+                catch { return .failure(error) }
+            }.value
+            switch read {
+            case .success(let profiles):
+                // Each profile's history goes to the Plinth profile its spaces use.
+                for found in profiles where !found.visits.isEmpty {
+                    let visits = found.visits.map { (title: $0.title, url: $0.url, date: $0.date) }
+                    outcome.history += store.importHistory(visits, profile: place.profile(forFolder: found.profile.folderName))
+                }
+                if profiles.allSatisfy({ $0.visits.isEmpty }) { outcome.notes.append("Arc had no history to import.") }
+            case .failure(let failure):
+                failures.append(failure)
+                outcome.notes.append("History wasn't imported. " + failure.message)
             }
         }
 
@@ -82,8 +99,15 @@ extension ChromiumApp {
             }.value
             switch read {
             case .success(let found):
-                outcome.cookies = await keep(found.cookies, in: .shared)
-                let left = found.partitioned + found.undecryptable + found.cookies.count - outcome.cookies
+                var tried = 0
+                // The default profile's cookies go in last, so it wins where two Arc profiles share a Plinth one.
+                let byProfile = Dictionary(grouping: found.cookies) { place.profile(forFolder: $0.profile) }
+                for (id, cookies) in byProfile {
+                    tried += cookies.count
+                    outcome.cookies += await keep(cookies.sorted { ($0.profile == "Default" ? 1 : 0) < ($1.profile == "Default" ? 1 : 0) },
+                                                  in: profileRegistry.profile(id))
+                }
+                let left = found.partitioned + found.undecryptable + tried - outcome.cookies
                 if left > 0 { outcome.notes.append("\(ArcImportCopy.counted(left, "cookie")) couldn't be brought over, so a few sites may ask you to sign in.") }
             case .failure(let failure):
                 failures.append(failure)
@@ -114,7 +138,7 @@ extension ChromiumApp {
             return cookie
         }
         return await withCheckedContinuation { done in
-            profile.storeCookies(converted) { done.resume(returning: $0) }
+            profile.whenReady { profile.storeCookies(converted) { done.resume(returning: $0) } }
         }
     }
 }
@@ -156,11 +180,11 @@ enum ArcImportCopy {
     }
 
     /// Says where things went, and everything that didn't come over as it was.
-    static func sidebarNotes(_ report: ArcSidebarReport, data: ArcImport, pins: Bool, oneBar: Bool) -> [String] {
+    static func sidebarNotes(_ report: ArcSidebarReport, data: ArcImport, pins: Bool) -> [String] {
         var notes: [String] = []
-        if oneBar, report.spaces > 1, report.addedAnything {
+        if report.spaces > 0, report.addedAnything {
             let names = list(data.spaces.map(\.name))
-            notes.append("Plinth keeps one bar, so \(names) share it.")
+            notes.append("\(names) \(report.spaces == 1 ? "is a space" : "are spaces") in Plinth now (⌃1–⌃9).")
         }
         if report.bookmarked > 0 {
             notes.append("A site can be pinned once. \(counted(report.bookmarked, "other tab")) \(report.bookmarked == 1 ? "is" : "are") in Bookmarks (⌥⌘B), in \"\(ImportService.folderName(for: .arc))\", in folders like Arc's.")

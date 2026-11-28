@@ -64,6 +64,7 @@ struct WindowRoot: View {
             let size = geo.size
             let g = controller.geometryForDrawing(chrome)
             let palette = ShellPalette(scheme, isPrivate: controller.isPrivate)
+            let tint = app.spaceTint(in: controller.windowID, scheme)
             // SwiftUI measures from the top; the controller's frames are AppKit's (from the bottom).
             let flip = { (r: CGRect) in CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height) }
             let holes = chrome.attached.values.map(flip)
@@ -71,7 +72,7 @@ struct WindowRoot: View {
             let radius = g.cornerRadius
 
             ZStack(alignment: .topLeading) {
-                Surface(holes: holes, radius: radius, palette: palette)
+                Surface(holes: holes, radius: radius, palette: palette, tint: tint)
                 // A page whose window is still being made shows as a blank sheet, not a hole to the desktop.
                 ForEach(Array(pending.enumerated()), id: \.offset) { _, r in
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -109,7 +110,8 @@ struct WindowRoot: View {
                     }
                     // The sidebar shows loading on its Now card; the dock layout shows it along the page's top.
                     if g.layout == .dock {
-                        ProgressLine(app: app, controller: controller, frame: holes.first, accent: app.accent(scheme))
+                        ProgressLine(app: app, controller: controller, frame: holes.first,
+                                     accent: app.spaceAccent(in: controller.windowID, scheme))
                     }
                 }
             }
@@ -125,11 +127,14 @@ struct Surface: View {
     let holes: [CGRect]
     let radius: CGFloat
     let palette: ShellPalette
+    var tint = SpaceTint()
 
     var body: some View {
         // Top-leading, so each hairline's offset is the hole's own position (not added to a centred one).
         ZStack(alignment: .topLeading) {
             Rectangle().fill(palette.surface)
+            // The space's colour, washed over the surface.
+            if !tint.isEmpty { Rectangle().fill(tint.wash) }
             // A hairline and a soft shadow around each page, so it reads as a sheet lying on the surface.
             ForEach(Array(holes.enumerated()), id: \.offset) { _, hole in
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -186,6 +191,9 @@ struct TopStrip: View {
         HStack {
             Spacer().frame(width: 76)   // traffic lights
             PlinthMarkView(size: 18).opacity(0.9).help("Plinth")
+            if !controller.isPrivate {
+                DockSpaceSwitcher(app: app, window: controller.windowID, palette: palette).padding(.leading, 8)
+            }
             Spacer()
             ExtensionsButton(app: app, controller: controller, palette: palette)
                 .padding(.trailing, 10)
@@ -225,7 +233,7 @@ struct DockAccessoryRow: View {
         let windowID = controller.windowID
         let focused = store.window(windowID)?.focusedGroup
         let groups = store.groups(in: windowID)
-        let accent = app.accent(scheme)
+        let accent = app.spaceAccent(in: windowID, scheme)
         HStack(spacing: 8) {
             if !groups.isEmpty {
                 ForEach(groups) { group in
@@ -270,28 +278,33 @@ struct DockHost: View {
             layoutForWidth: { width in
                 let layout = engine.layout(input, barWidth: width, metrics: .standard, measure: BarTextMeasurer.width)
                 chrome.barWasCompact = layout.compact
+                chrome.barScrolls = layout.scrolls
                 return layout
             },
-            accent: app.accent(scheme),
+            accent: app.spaceAccent(in: windowID, scheme),
             icon: { app.pool.favicons.image(for: $0) },
             downloads: app.downloads.list.barState,
             nav: nav,
+            spaces: controller.isPrivate ? [] : app.store.spaces.filter { $0.id != state?.spaceID }
+                .map { BarSpaceTarget(id: $0.id, name: $0.name) },
+            sharedPins: controller.isPrivate || app.store.spaces.count < 2 ? nil
+                : Set(app.store.pins(in: windowID).filter(\.isShared).map(\.id)),
             onAction: { app.handle($0, in: windowID) }
         )
         .colorMultiply(controller.isPrivate ? Color(red: 0.78, green: 0.76, blue: 1.0) : .white)
         // How many pages are on the shelf, on the bar's shelf button.
         .overlay(alignment: .topTrailing) {
-            let count = controller.isPrivate ? 0 : app.store.shelf.count
+            let count = app.store.shelf(in: windowID).count
             if count > 0 {
                 Text("\(min(count, 99))").font(.system(size: 9, weight: .bold, design: .rounded))
                     .foregroundStyle(.white).padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                    .background(Capsule().fill(app.accent(scheme)))
+                    .background(Capsule().fill(app.spaceAccent(in: windowID, scheme)))
                     .offset(x: -Self.shelfBadgeInset(withDownloads: app.downloads.list.barState != nil), y: 8)
                     .transition(.scale.combined(with: .opacity))
                     .allowsHitTesting(false)
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: app.store.shelf.count)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: app.store.shelf(in: windowID).count)
     }
 
     /// Distance from the bar's right edge to the shelf button's top-right corner (the bar's own
@@ -314,7 +327,7 @@ struct PanelLayer: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let accent = app.accent(scheme)
+        let accent = app.spaceAccent(in: controller.windowID, scheme)
         let page = geometry.pageFrame(in: size)
         // Panels sit over the page, centred on it. With the dock they rise from the bar, where the eye
         // already is; with the sidebar the command bar sits at eye level, a little above the middle.
@@ -331,12 +344,13 @@ struct PanelLayer: View {
                     results: { query in
                         if query.isEmpty {
                             _ = app.store.suggestions(for: "")
-                            return controller.isPrivate ? [] : app.store.suggestedPages()
+                            return controller.isPrivate ? [] : app.store.suggestedPages(in: controller.windowID)
                         }
                         // Bookmarks are listed under their own heading, as on the Mac.
-                        return app.bookmarks.results(for: query, amid: app.store.suggestions(for: query, limit: 7))
+                        return app.bookmarks.results(for: query, amid: app.store.suggestions(for: query, limit: 7,
+                                                                                               in: controller.windowID))
                     },
-                    semanticResults: { query in await app.semanticResults(for: query) },
+                    semanticResults: { query in await app.semanticResults(for: query, in: controller.windowID) },
                     searchSuggestions: { query in
                         await app.searchSuggestions(for: query, isPrivate: controller.isPrivate)
                     },
@@ -355,7 +369,7 @@ struct PanelLayer: View {
             ZStack(alignment: .bottom) {
                 Dimmer { controller.dismissPanel() }
                 ShelfView(
-                    entries: app.store.shelf, accent: accent,
+                    entries: app.store.shelf(in: controller.windowID), accent: accent,
                     icon: { app.pool.favicons.image(for: $0) },
                     snapshot: { app.snapshots.snapshot(for: $0) },
                     hasSnapshot: { app.snapshots.hasSnapshot(for: $0) },
@@ -367,9 +381,9 @@ struct PanelLayer: View {
                     },
                     onRemove: { entry, page in app.store.removeFromShelf(entry: entry, page: page) },
                     onDismiss: { controller.dismissPanel() },
-                    semanticResults: { query in await app.semanticResults(for: query) },
+                    semanticResults: { query in await app.semanticResults(for: query, in: controller.windowID) },
                     onOpenResult: { controller.submit(.result($0)) },
-                    onClearAll: { app.clearShelf() },
+                    onClearAll: { app.clearShelf(in: controller.windowID) },
                     undoCount: app.store.clearedShelfPageCount,
                     onUndoClear: { app.undoClearShelf() }
                 )
@@ -413,6 +427,14 @@ struct PanelLayer: View {
                     .offset(x: centreX - size.width / 2)
                     .padding(.bottom, lift)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        case .space(let id):
+            ZStack(alignment: .center) {
+                Dimmer { controller.dismissPanel() }
+                SpaceEditor(app: app, window: controller.windowID, space: id, onClose: { controller.dismissPanel() })
+                    .id(id)
+                    .offset(x: centreX - size.width / 2)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
         case .ask:
             ZStack(alignment: .bottom) {
@@ -468,7 +490,8 @@ struct OverlayRoot: View {
                 if !chrome.chromeHidden {
                     CornerCaps(frames: chrome.attached.values.map { r in
                         CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)
-                    }, radius: g.cornerRadius, colour: ShellPalette(scheme, isPrivate: controller.isPrivate).surface)
+                    }, radius: g.cornerRadius, colour: ShellPalette(scheme, isPrivate: controller.isPrivate).surface,
+                       tint: app.spaceTint(in: controller.windowID, scheme))
                 }
                 // The peek card's page, rounded against the card's body (Peek/PeekController.swift).
                 if let r = chrome.peekPage {
@@ -483,12 +506,16 @@ struct OverlayRoot: View {
                         .transition(.opacity)
                     SidebarHost(app: app, controller: controller, chrome: chrome, collapsed: false, inFlyout: true)
                         .frame(width: ContentGeometry.sidebarWidth, height: size.height)
-                        .background(
-                            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 14,
-                                                   topTrailingRadius: 14, style: .continuous)
-                                .fill(ShellPalette(scheme, isPrivate: controller.isPrivate).surface)
-                                .shadow(color: .black.opacity(0.28), radius: 18, x: 6)
-                        )
+                        .background {
+                            let shape = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
+                                                               bottomTrailingRadius: 14, topTrailingRadius: 14, style: .continuous)
+                            ZStack {
+                                shape.fill(ShellPalette(scheme, isPrivate: controller.isPrivate).surface)
+                                    .shadow(color: .black.opacity(0.28), radius: 18, x: 6)
+                                shape.fill(app.spaceTint(in: controller.windowID, scheme).wash)
+                                    .opacity(app.spaceTint(in: controller.windowID, scheme).isEmpty ? 0 : 1)
+                            }
+                        }
                         .onHover { inside in if inside { controller.openFlyout() } else { controller.closeFlyout() } }
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
@@ -523,15 +550,22 @@ struct CornerCaps: View {
     let frames: [CGRect]
     let radius: CGFloat
     let colour: Color
+    /// The space's wash, drawn across the whole window as `Surface` draws it.
+    var tint = SpaceTint()
 
     var body: some View {
-        Canvas { ctx, _ in
+        Canvas { ctx, size in
+            // The overlay starts below the title strip; the wash starts at the window's top.
+            let top = CGPoint(x: 0, y: -ContentGeometry.overlayTopInset), bottom = CGPoint(x: size.width, y: size.height)
             for f in frames where radius > 0 {
                 let rounded = Path(roundedRect: f, cornerRadius: radius, style: .continuous)
                 for corner in [CGPoint(x: f.minX, y: f.minY), CGPoint(x: f.maxX - radius, y: f.minY),
                                CGPoint(x: f.minX, y: f.maxY - radius), CGPoint(x: f.maxX - radius, y: f.maxY - radius)] {
                     let square = Path(CGRect(origin: corner, size: CGSize(width: radius, height: radius)))
                     ctx.fill(square.subtracting(rounded), with: .color(colour))
+                    if !tint.isEmpty {
+                        ctx.fill(square.subtracting(rounded), with: .linearGradient(tint.gradient, startPoint: top, endPoint: bottom))
+                    }
                 }
             }
         }

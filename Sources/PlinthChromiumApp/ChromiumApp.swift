@@ -42,6 +42,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// Fills "Pages on Other Devices" when it opens.
     @ObservationIgnored lazy var remotePagesMenu = RemotePagesMenu(app: self)
     @ObservationIgnored private(set) var pool: PagePool!
+    /// The Chromium profiles behind spaces (Spaces/ProfileRegistry.swift).
+    @ObservationIgnored private(set) var profileRegistry: ProfileRegistry!
+    @ObservationIgnored lazy var spacesMenu = SpacesMenu(app: self)
     @ObservationIgnored private(set) var extensions: ExtensionsController!
     @ObservationIgnored private(set) var downloads: DownloadsModel!
     @ObservationIgnored private(set) var storageDirectory: URL!
@@ -75,7 +78,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored private var fadeTimer: Timer?
     @ObservationIgnored private var dwellTimer: Timer?
     @ObservationIgnored private let dwellInterval: TimeInterval = 5
-    @ObservationIgnored private var pendingOpenURLs: [URL] = []
+    @ObservationIgnored private var pendingOpenURLs: [(url: URL, sender: String?)] = []
     @ObservationIgnored private var didFinishLaunching = false
     /// Quit has begun: every page's browser is closing, and none may be made again.
     @ObservationIgnored private(set) var isTerminating = false
@@ -103,7 +106,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         PCEFRuntime.passwordScriptTestMode = env["PLINTH_STORAGE"] != nil && env["PLINTH_STEPS"] != nil
         let cefRoot = support.appendingPathComponent("Chromium", isDirectory: true).path
         // Plinth keeps its own session (state.json). Chromium's would reopen its windows behind Plinth's.
-        try? FileManager.default.removeItem(atPath: cefRoot + "/Default/Sessions")
+        ProfileRegistry.clearSessions(root: URL(fileURLWithPath: cefRoot, isDirectory: true))
         // Test profiles (PLINTH_STORAGE) skip the Keychain prompt for Chromium's cookie key.
         guard PCEFRuntime.start(withCachePath: cefRoot, mockKeychain: env["PLINTH_STORAGE"] != nil) else {
             let alert = NSAlert()
@@ -116,10 +119,10 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         shared = app
         application.delegate = app
         application.terminateHandler = { [weak app] in app?.terminate() }
-        PCEFRuntime.strayBrowserHandler = { url in
+        PCEFRuntime.strayBrowserHandler = { url, profilePath in
             MainActor.assumeIsolated {
                 guard let app = ChromiumApp.shared, app.store != nil, let target = URL(string: url) else { return }
-                app.openInNewPage(target)
+                app.openStray(target, profilePath: profilePath)
             }
         }
         PCEFRuntime.runMessageLoop()
@@ -143,7 +146,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     var chromiumProfileDirectory: URL { storageDirectory.appendingPathComponent("Chromium/Default", isDirectory: true) }
 
     /// The Chromium profile folder behind the pages a window is showing.
-    func chromiumProfileDirectory(for window: WindowID) -> URL { chromiumProfileDirectory }
+    func chromiumProfileDirectory(for window: WindowID) -> URL {
+        profileRegistry.directory(store.activeSpace(in: window)?.profile)
+    }
 
     // MARK: Launch
 
@@ -160,6 +165,11 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         store.groupSuggestionsEnabled = prefs.value.suggestGroups
         bookmarks = BookmarkStore(storageDirectory: storageDirectory)
         pool = PagePool(siteKey: { [identity] in identity.key(for: $0) })
+        profileRegistry = ProfileRegistry(root: storageDirectory.appendingPathComponent("Chromium", isDirectory: true))
+        profileRegistry.configure = { [weak self] profile in
+            guard let self else { return }
+            ChromiumPreferences.apply(self.settings.value, to: profile)
+        }
         pool.favicons.cacheDirectory = storageDirectory.appendingPathComponent("Favicons", isDirectory: true)
         snapshots = PageSnapshots(directory: storageDirectory.appendingPathComponent("Snapshots", isDirectory: true))
         extensions = ExtensionsController(app: self, profileDirectory: chromiumProfileDirectory)
@@ -169,7 +179,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         downloads.onStopped = { [weak self] url in
             guard let self else { return }
             for window in self.store.windows {
-                for site in window.sites {
+                for site in window.allSites {
                     for page in site.pages where page.url == url && !self.pool.canGoBack(page.id) {
                         self.store.closePage(page.id)
                     }
@@ -181,6 +191,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         }
         downloads.opensSafeFiles = { [weak self] in self?.settings.value.openSafeFilesAfterDownload ?? false }
         applyChromiumSettings(settings.value, previous: nil)
+        setUpSpaces()
         connect()
         setUpPasswords()
         setUpLoyalty()
@@ -214,7 +225,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         startSyncIfConfigured()
         let early = pendingOpenURLs
         pendingOpenURLs = []
-        for url in early { openFromOtherApp(url) }
+        for link in early { openFromOtherApp(link.url, from: link.sender) }
         launchWelcomeIfNeeded(profileHadWindows: profileHadWindows)
         DebugSteps.runIfRequested(self)
     }
@@ -256,8 +267,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// Privacy, page and download settings that Chromium carries out. `previous` is nil at launch.
     private func applyChromiumSettings(_ new: AppSettings, previous old: AppSettings?) {
         if old.map({ ChromiumPreferences.differ($0, new) }) ?? true {
-            ChromiumPreferences.apply(new, to: .shared)
-            for profile in privateProfiles.values { ChromiumPreferences.apply(new, to: profile) }
+            for profile in profileRegistry.all + Array(privateProfiles.values) {
+                profile.whenReady { ChromiumPreferences.apply(new, to: profile) }
+            }
         }
         pool.defaultZoomLevel = ChromiumPreferences.zoomLevel(forFactor: new.defaultZoom)
         PCEFRuntime.globalPrivacyControl = new.globalPrivacyControl
@@ -290,8 +302,10 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
-        guard didFinishLaunching else { pendingOpenURLs.append(contentsOf: urls); return }
-        urls.forEach(openFromOtherApp)
+        // Which app asked decides which space the link opens in.
+        let sender = Self.linkSender()
+        guard didFinishLaunching else { pendingOpenURLs.append(contentsOf: urls.map { ($0, sender) }); return }
+        for url in urls { openFromOtherApp(url, from: sender) }
     }
 
     /// Quit: save, close every page, and let Chromium wind down before the process exits.
@@ -316,8 +330,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     private func connect() {
         store.onEvent = { [weak self] event in self?.handle(event) }
         pool.profileForPage = { [weak self] id in
-            guard let self, let window = self.store.windowID(containing: id), self.store.isPrivate(window: window) else {
-                return .shared
+            guard let self else { return .shared }
+            guard let window = self.store.windowID(containing: id), self.store.isPrivate(window: window) else {
+                return self.profileRegistry.profile(self.store.profileID(ofPage: id))
             }
             if let profile = self.privateProfiles[window] { return profile }
             let profile = PCEFProfile.makePrivate()
@@ -408,6 +423,13 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             for id in ids { if let page = store.page(id) { pool.browser(for: page) } }
         case .selectionChanged(let window):
             controllers[window]?.refreshContent()
+        case .spaceChanged(let window):
+            spaceDidChange(in: window)
+        case .pageReset(let id):
+            // The page moved to another profile: its browser goes, and one is made when it's next shown.
+            nativeVideo.remove(id)
+            passwords.pageClosed(id)
+            pool.close(id)
         case .navigate(let id, let url):
             if let page = store.page(id) {
                 let existed = pool.existing(id) != nil
@@ -443,7 +465,11 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     }
 
     func newWindow(isPrivate: Bool = false) {
-        showController(for: store.createWindow(isPrivate: isPrivate))
+        // A new window starts in the space you are in.
+        let space = keyWindowID.flatMap { store.window($0)?.spaceID }
+        let id = store.createWindow(isPrivate: isPrivate)
+        if let space { store.switchSpace(space, in: id) }
+        showController(for: id)
     }
 
     /// Closing the last window keeps its bar for next time; closing one of several puts its sites away.
@@ -451,13 +477,24 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     func windowDidClose(_ id: WindowID) {
         controllers[id] = nil
         if store.isPrivate(window: id) {
-            let pages = store.window(id)?.sites.flatMap { $0.pages.map(\.id) } ?? []
+            let pages = store.allPages(in: id).map(\.id)
             store.closeWindow(id)
             pool.close(pages)
             privateProfiles[id] = nil
         } else if controllers.keys.contains(where: { !store.isPrivate(window: $0) }) {
             store.closeWindow(id)
         }
+    }
+
+    /// A tab an extension opened: it belongs in a space on the extension's profile.
+    func openStray(_ url: URL, profilePath: String) {
+        guard let window = keyWindowID else { return }
+        if let profile = profileRegistry.id(ofPath: profilePath), !store.isPrivate(window: window),
+           store.activeSpace(in: window)?.profile != profile,
+           let space = store.spaces.first(where: { $0.profile == profile }) {
+            switchSpace(space.id, in: window)
+        }
+        openInNewPage(url, in: window)
     }
 
     func openInNewPage(_ url: URL, in window: WindowID? = nil) {
@@ -586,6 +623,10 @@ extension ChromiumApp: NSMenuItemValidation {
         case #selector(menuToggleAI(_:)): item.state = ai.isEnabled ? .on : .off
         case #selector(menuPromoteMini(_:)): return keyMiniWindow != nil || keyController?.isPeeking == true
         case #selector(menuToggleSync(_:)): item.state = sync != nil ? .on : .off
+        case #selector(menuNewSpace(_:)), #selector(menuEditSpace(_:)), #selector(menuDeleteSpace(_:)),
+             #selector(menuNextSpace(_:)), #selector(menuPreviousSpace(_:)), #selector(menuSpaceNumbered(_:)),
+             #selector(menuMovePageToSpace(_:)), #selector(menuMoveSiteToSpace(_:)):
+            return canUseSpaceMenu(item)
         case #selector(menuBookmarkPage(_:)):
             return keyMiniWindow == nil && keyWindowID.flatMap { store.window($0)?.selectedPageID } != nil
         default: break
