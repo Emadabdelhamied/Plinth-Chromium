@@ -181,7 +181,7 @@ struct EmptyWindow: View {
     }
 }
 
-/// The strip behind the traffic lights in the dock layout, with the extensions button on the right.
+/// The strip behind the traffic lights in the dock layout, with the extension buttons on the right.
 struct TopStrip: View {
     let app: ChromiumApp
     let controller: BrowserWindowController
@@ -195,7 +195,7 @@ struct TopStrip: View {
                 DockSpaceSwitcher(app: app, window: controller.windowID, palette: palette).padding(.leading, 8)
             }
             Spacer()
-            ExtensionsButton(app: app, controller: controller, palette: palette)
+            ExtensionStrip(app: app, controller: controller, palette: palette)
                 .padding(.trailing, 10)
         }
         .frame(maxHeight: .infinity)

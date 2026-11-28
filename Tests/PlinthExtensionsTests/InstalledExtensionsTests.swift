@@ -73,6 +73,17 @@ import Testing
         #expect(found[0].popupURL == nil)
     }
 
+    @Test func manifestsSayWhetherThereIsAButtonAndAnOptionsPage() throws {
+        let embedded = try #require(Manifest(json: [
+            "name": "A", "description": "__MSG_about__", "action": ["default_title": "__MSG_press__"],
+            "options_ui": ["page": "options.html"], "options_page": "older.html",
+        ], messages: ["about": "Does things", "press": "Press"]))
+        #expect(embedded.hasAction && embedded.optionsPage == "options.html")
+        #expect(embedded.actionTitle == "Press" && embedded.summary == "Does things")
+        let plain = try #require(Manifest(json: ["name": "B", "options_page": "older.html"]))
+        #expect(!plain.hasAction && plain.optionsPage == "older.html")
+    }
+
     @Test func emptyOrMissingProfileFindsNothing() {
         #expect(InstalledExtensions.scan(profile: URL(fileURLWithPath: "/nonexistent-\(UUID())")).isEmpty)
     }

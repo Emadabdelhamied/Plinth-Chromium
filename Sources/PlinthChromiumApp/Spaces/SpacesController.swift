@@ -194,6 +194,7 @@ extension ChromiumApp {
     /// The folder goes at the next launch: Chromium may still hold it now.
     func deleteProfile(_ id: ProfileID) {
         guard store.deleteProfile(id) else { return }
+        extensions.forgetProfile(at: profileRegistry.directory(id))
         passwords.removeProfile(id)
         prefs.update { $0.profilesToRemove.insert(id.raw) }
     }

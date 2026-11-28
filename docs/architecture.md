@@ -56,12 +56,35 @@ to a 60-point rail of icons. Group chips filter it like the bar's group focus.
 
 ## Extensions
 
-Chromium's toolbar is hidden, so Plinth lists installed extensions from the profile
-(`Secure Preferences` + each `manifest.json`) behind a puzzle-piece button and opens an extension's
-popup page in a small Chrome-style window attached above the Plinth window. Content scripts and
-extension pages run in Chromium as usual. Browsers Chromium opens by itself (session restore,
-`chrome.tabs.create`) go through CEF's default client, which closes them and opens their address as a
-Plinth page.
+Chromium's toolbar is hidden, so Plinth draws its own: pinned buttons with badges and a puzzle-piece
+menu, along the top in the dock layout and under the address (or in the rail) in the sidebar. Chrome's
+own toolbar actions can't be driven: CEF's page browsers are Chromium "popup" windows, for which
+`chrome.action.openPopup` answers "Browser window has no toolbar" (even with a Chrome toolbar type
+set), and a shortcut assigned to `_execute_action` does nothing. So Plinth runs each click itself
+(`Extensions.swift`):
+
+- **Popups** open under the button in an *extension browser* (`PCEFBrowserKindExtension`): an Alloy-style
+  browser, which has the extension APIs but isn't a tab or window to them. Before it opens, the page's
+  window is told it is active (`setActsAsActiveWindow:`), so `tabs.query({active, currentWindow})` and
+  `lastFocusedWindow` find the page. It sizes itself to its content, closes on `window.close()`, a click
+  outside or Esc, and its renderer makes `tabs.getCurrent` answer as under Chrome's popup.
+- **Buttons without a popup** fire `action.onClicked`: Plinth wakes the service worker and dispatches the
+  event there, over the DevTools protocol of one of its own hidden pages. No debugging port is opened.
+- **Badges, titles, greyed buttons and popup changes** are read once a second from a hidden page
+  (`manifest.json`, so none of its code runs) of each pinned extension, because only an extension may read
+  its own `chrome.action`. The hidden pages close after five minutes in the background, which lets
+  Chromium install waiting updates.
+- **The list, turning on and off** come from `chrome.developerPrivate` and `chrome.management` in a
+  chrome://extensions page opened out of sight for a few seconds. Removing asks in Plinth, then the
+  extension removes itself. At launch, until Chromium answers, the list is read from the profile
+  (`Secure Preferences` and each `manifest.json`).
+- **Pins** are per Chromium profile (`Plinth Extensions.json` in the profile folder). A newly installed
+  extension is pinned. Private windows show no extensions.
+
+Installing from the Chrome Web Store uses Chromium's own permission prompt, shown on the page. Content
+scripts, extension pages and extension items in the page's right-click menu are Chromium's. Browsers
+Chromium opens by itself (session restore, `chrome.tabs.create`) go through CEF's default client,
+which closes them and opens their address as a Plinth page.
 
 ## Profile and session
 
@@ -100,15 +123,17 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
 
 ## Known gaps
 
-- **Extension popups don't see an active tab.** A popup runs in its own window, so
-  `chrome.tabs.query({active: true, currentWindow: true})` doesn't return the page you're on; popups
-  that act on the current page (most ad blockers' per-site toggles) need a fix (likely giving pages
-  Chrome tab identities or patching CEF).
-- **Extensions without a popup** (action `onClicked` only) can't be triggered yet; there's no Plinth
-  route to `chrome.action.onClicked`. Extension context menus and page-action icons aren't shown.
-- **Web Store installs not yet checked by hand.** Content scripts and popups were verified with an
-  unpacked extension; installing from chromewebstore.google.com (the "Add to Chrome" prompt) still
-  needs a manual try.
+- **Extensions that only look for "normal" windows don't see Plinth's pages**, which are "popup"
+  windows to Chromium (CEF offers no other kind for a hosted view). Dark Reader's popup says the page is
+  protected, so its per-site switches don't work; its on/off switch and darkening do.
+- **A toolbar click doesn't grant `activeTab`.** Extensions with no access to sites of their own can't
+  read or change the page from their popup or `onClicked`.
+- **Toolbar icons are the manifest's**: icons changed at run time (`action.setIcon`) can't be read.
+  A blocker's per-page blocked count isn't shown (Chromium keeps it to its own toolbar). Extension
+  keyboard shortcuts for the toolbar button, `action.openPopup`, items extensions add to the button's
+  menu, the side panel and the omnibox keyword aren't supported.
+- **The Web Store shows "Switch to Chrome"** above its pages (the browser doesn't claim to be Google
+  Chrome); "Add to Chrome" works.
 - **Quit doesn't end Chromium cleanly.** `CefQuitMessageLoop` doesn't return from the run loop with
   the Chrome bootstrap; Plinth flushes cookies, stops AppKit's loop and skips `CefShutdown` (which
   crashes in that state). Chromium may treat the next launch as after a crash.

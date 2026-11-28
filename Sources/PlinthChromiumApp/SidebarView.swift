@@ -93,7 +93,8 @@ struct SidebarHost: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help(current.name))
             },
             otherSpaces: spaces.filter { $0.id != space?.id }.map { BarSpaceTarget(id: $0.id, name: $0.name) },
-            sharedPins: spaces.count < 2 ? nil : Set(app.store.pins(in: windowID).filter(\.isShared).map(\.id))
+            sharedPins: spaces.count < 2 ? nil : Set(app.store.pins(in: windowID).filter(\.isShared).map(\.id)),
+            pinnedExtensions: AnyView(PinnedExtensions(app: app, controller: controller, palette: palette, rail: collapsed))
         )
         // The rail opens the full sidebar over the page while the pointer rests on it.
         .onHover { inside in
@@ -157,6 +158,8 @@ struct SidebarView: View {
     var otherSpaces: [BarSpaceTarget] = []
     /// The pins shown in every space; nil when there is only one space.
     var sharedPins: Set<SiteID>? = nil
+    /// The pinned extension buttons (in the rail, with the puzzle piece under them).
+    var pinnedExtensions: AnyView? = nil
 
     @State private var openFolder: UUID?
     @State private var closedListFolders: Set<UUID> = []
@@ -184,6 +187,7 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             addressField.padding(.horizontal, 10).padding(.top, 4)
+            pinnedExtensions
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     if let spaceHeader { spaceHeader.padding(.horizontal, 10).padding(.top, 10) }
@@ -920,6 +924,7 @@ struct SidebarView: View {
             .scrollIndicators(.never)
             if let railSpace { railSpace }
             iconButton("plus", help: "New page (⌘T)") { onAction(.newPage) }
+            pinnedExtensions
             downloadsButton
             badged(shelfCount) { iconButton("tray", help: "Shelf (⇧⌘L)") { onAction(.openShelf) } }
                 .padding(.bottom, 8)

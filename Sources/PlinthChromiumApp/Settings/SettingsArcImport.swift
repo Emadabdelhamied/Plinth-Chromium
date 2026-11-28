@@ -101,7 +101,7 @@ struct ArcImportCard: View {
             ForEach(list) { ext in
                 SettingsDivider()
                 SettingsRow(title: ext.name, caption: ext.isEnabled ? nil : "Turned off in Arc") {
-                    if app.extensions.installed.contains(where: { $0.id == ext.id }) {
+                    if app.keyController(excludingPrivate: true).flatMap({ app.extensions.profile(for: $0.windowID)?.item(ext.id) }) != nil {
                         Text("Added").font(.system(size: 11.5)).foregroundStyle(t.p.secondary)
                     } else {
                         SettingsButton(title: "Open Web Store") {
