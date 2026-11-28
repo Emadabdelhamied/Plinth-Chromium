@@ -6,9 +6,8 @@ struct LoyaltySettingsView: View {
     let app: ChromiumApp
     @Environment(\.settingsTheme) private var t
 
-    private func cardContent(_ engine: LoyaltyEngine, _ totals: LoyaltyTotals) -> ShareCardContent {
-        let chosen = LoyaltyColourway.named(app.settings.value.appIcon).flatMap { engine.isUnlocked($0) ? $0 : nil } ?? .sunrise
-        return ShareCardContent(level: totals.level, points: totals.points, streak: totals.streak, colourway: chosen)
+    private func cardContent(_ engine: LoyaltyEngine) -> ShareCardContent {
+        ShareCard.content(for: engine, appIcon: app.settings.value.appIcon)
     }
 
     var body: some View {
@@ -28,7 +27,7 @@ struct LoyaltySettingsView: View {
             if engine.isEnabled {
                 SettingsCard(heading: "Your level") {
                     HStack(spacing: 16) {
-                        LoyaltyBadge(level: totals.level, colourway: cardContent(engine, totals).colourway, size: 64)
+                        LoyaltyBadge(level: totals.level, colourway: cardContent(engine).colourway, size: 64)
                         VStack(alignment: .leading, spacing: 5) {
                             Text("\(totals.level.name) · \(totals.points) points").font(.system(size: 15, weight: .semibold)).foregroundStyle(t.p.primary)
                             if let progress = totals.progress, let next = totals.level.next {
@@ -47,7 +46,7 @@ struct LoyaltySettingsView: View {
                 }
 
                 SettingsCard(heading: "Share") {
-                    ShareCardView(content: cardContent(engine, totals))
+                    ShareCardView(content: cardContent(engine))
                         .scaleEffect(0.3, anchor: .topLeading)
                         .frame(width: ShareCardView.size.width * 0.3, height: ShareCardView.size.height * 0.3, alignment: .topLeading)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -57,7 +56,7 @@ struct LoyaltySettingsView: View {
                     SettingsRow(title: "Share your level",
                                 caption: "Makes an image with your level badge and points, and opens the share sheet. Sharing earns 15 points, up to 3 a day. The card shows no pages or sites.") {
                         ShareAnchorButton(title: "Share…") { view in
-                            loyalty.cardSharer.present(cardContent(engine, totals), from: view)
+                            loyalty.cardSharer.present(cardContent(engine), from: view)
                         }.fixedSize()
                     }
                 }

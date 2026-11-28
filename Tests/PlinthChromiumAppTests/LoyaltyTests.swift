@@ -56,13 +56,6 @@ import PlinthSettings
         #expect(privately == [.milestone(.firstPin)])
     }
 
-    @Test func eachLevelAfterTheFirstUnlocksOneColourway() {
-        #expect(LoyaltyEarning.unlock(for: LoyaltyLevel.level(number: 1)) == nil)
-        for level in LoyaltyLevel.all.dropFirst() {
-            #expect(LoyaltyEarning.unlock(for: level)?.unlockLevel == level.number)
-        }
-    }
-
     @MainActor @Test func ticksPayADayAndAMilestoneOnce() {
         let engine = LoyaltyEngine(deviceID: "test", platform: .mac, fileURL: nil)
         let snapshot = LoyaltySnapshot(hasPins: true)

@@ -56,14 +56,9 @@ enum LoyaltyEarning {
         if s.syncIsOn { events.append(.milestone(.syncOn)) }
         return events
     }
-
-    /// The colourway a level unlocks, if any (level 1's Sunrise is always there, so it is not an unlock).
-    static func unlock(for level: LoyaltyLevel) -> LoyaltyColourway? {
-        LoyaltyColourway.all.first { $0.unlockLevel == level.number && $0.unlockLevel > 1 }
-    }
 }
 
-/// Points and levels for this app: the engine, the model views observe, and the share sheet.
+/// Points and levels for this app: the engine, the model views observe, the level-up card and the share sheet.
 /// The ledger is `loyalty.json` in the app's storage directory, as on the Mac, and syncs with iCloud sync
 /// (see Sync.swift).
 @MainActor final class LoyaltyController {
@@ -71,11 +66,18 @@ enum LoyaltyEarning {
     let model = LoyaltyModel()
     /// During the first minute of the first run, level-ups are acknowledged without a card.
     var silentUntil: Date?
+    /// The level-up card: its window, and when it shows (see LevelUp/).
+    let cards: LevelUpCards
+    let celebration: LevelUpPresenter
+    /// Scripted checks run Plinth in the background: a scratch profile can ask to count as active.
+    var assumesActive = false
     /// Runs the share sheet for the loyalty card; held here so it outlives the Settings window.
     let cardSharer: ShareCardSharer
 
-    init(engine: LoyaltyEngine, onShared: @escaping () -> Void) {
+    init(engine: LoyaltyEngine, cards: LevelUpCards, onShared: @escaping () -> Void) {
         self.engine = engine
+        self.cards = cards
+        celebration = LevelUpPresenter(engine: engine, display: cards)
         cardSharer = ShareCardSharer(onShared: onShared)
     }
 }
@@ -97,7 +99,8 @@ extension ChromiumApp {
         let file = storageDirectory.appendingPathComponent("loyalty.json")
         let firstRun = !FileManager.default.fileExists(atPath: file.path)
         let engine = LoyaltyEngine(deviceID: isScratchProfile ? "scratch-profile" : SyncSettings().deviceID, platform: .mac, fileURL: file)
-        loyalty = LoyaltyController(engine: engine) { [weak self] in self?.earn(.share) }
+        loyalty = LoyaltyController(engine: engine, cards: LevelUpCards(app: self)) { [weak self] in self?.earn(.share) }
+        loyalty.celebration.moment = { [weak self] in self?.levelUpMoment ?? LevelUpMoment(appIsActive: false) }
         // The first run credits what already exists (pins, a day of use) without a level-up card.
         if firstRun { loyalty.silentUntil = Date().addingTimeInterval(60) }
         engine.onChange = { [weak self] in
@@ -145,15 +148,11 @@ extension ChromiumApp {
         announceLevelUpIfPossible()   // a level reached before Plinth was active waits for the next tick
     }
 
-    /// Shows the level-up card only when Plinth is the active app. Otherwise the level stays
-    /// unannounced and is shown at the next change or tick that finds it possible. Levels reached
-    /// during the first minute of the first run are acknowledged silently.
-    func announceLevelUpIfPossible() {
-        guard let loyalty else { return }
-        if let until = loyalty.silentUntil, Date() < until { _ = loyalty.engine.claimLevelUp(); return }
-        guard NSApp.isActive else { return }
-        if let level = loyalty.engine.claimLevelUp() { LoyaltyToast.show(level: level) }
-    }
+    /// Shows the level-up card if a level is waiting and this is a moment to show it: Plinth active,
+    /// with an ordinary browser window in front and nothing else up in it. Otherwise it waits for the
+    /// next change or tick. Levels reached during the first minute of the first run are acknowledged
+    /// silently (see `LevelUpPresenter`).
+    func announceLevelUpIfPossible() { loyalty?.celebration.announce() }
 }
 
 // MARK: - Badge
@@ -196,78 +195,5 @@ struct ArchShape: Shape {
         p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
         p.closeSubpath()
         return p
-    }
-}
-
-// MARK: - Level-up card
-
-/// A small card near the bottom of the screen that fades in, stays a few seconds and fades out.
-/// It is its own panel, above the pages' Chromium windows, and never takes a click.
-@MainActor enum LoyaltyToast {
-    private static var panel: NSPanel?
-    private static var dismissTask: Task<Void, Never>?
-    private static var resignObserver: NSObjectProtocol?
-
-    /// Takes the card away at once (Plinth stopped being the active app).
-    static func dismiss() {
-        dismissTask?.cancel()
-        panel?.orderOut(nil)
-        panel = nil
-        if let o = resignObserver { NotificationCenter.default.removeObserver(o); resignObserver = nil }
-    }
-
-    static func show(level: LoyaltyLevel) {
-        dismiss()   // also removes the previous resign observer
-        let host = NSHostingView(rootView: LevelUpCard(level: level, unlock: LoyaltyEarning.unlock(for: level)))
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let p = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
-        p.level = .floating; p.ignoresMouseEvents = true
-        p.isReleasedWhenClosed = false
-        p.contentView = host
-        if let screen = (NSApp.keyWindow?.screen ?? NSScreen.main) {
-            let f = screen.visibleFrame
-            p.setFrameOrigin(NSPoint(x: f.midX - host.frame.width / 2, y: f.minY + 110))
-        }
-        p.alphaValue = 0
-        p.orderFrontRegardless()   // only called while Plinth is the active app (see announceLevelUpIfPossible)
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.35; p.animator().alphaValue = 1 }
-        panel = p
-        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { LoyaltyToast.dismiss() }
-        }
-        dismissTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4.5))
-            guard !Task.isCancelled else { return }
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.5; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
-        }
-    }
-}
-
-private struct LevelUpCard: View {
-    var level: LoyaltyLevel
-    var unlock: LoyaltyColourway?
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let dark = scheme == .dark
-        let surface = dark ? Color(hexString: "#1B1A2E") : .white
-        let border = dark ? Color.white.opacity(0.14) : Color(hexString: "#E3DCCB")
-        let primary = dark ? Color(hexString: "#F4EEE6") : Color(hexString: "#1C1C1A")
-        let secondary = dark ? Color(hexString: "#F4EEE6").opacity(0.7) : Color(hexString: "#4A4A45")
-        HStack(spacing: 14) {
-            LoyaltyBadge(level: level, colourway: unlock ?? .sunrise, size: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Level \(level.number): \(level.name)").font(.system(size: 14, weight: .semibold)).foregroundStyle(primary)
-                Text(unlock.map { "\($0.name) app icon and accent unlocked" } ?? "Keep going")
-                    .font(.system(size: 12)).foregroundStyle(secondary)
-            }
-        }
-        .padding(.horizontal, 18).padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(surface)
-            .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 10))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(border, lineWidth: 1))
-        .padding(24)
-        .accessibilityElement(children: .combine)
     }
 }

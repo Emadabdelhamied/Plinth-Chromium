@@ -63,6 +63,13 @@ struct ShareCardView: View {
 }
 
 @MainActor enum ShareCard {
+    /// The card for the current totals, in the chosen app icon's colourway if it is unlocked.
+    static func content(for engine: LoyaltyEngine, appIcon: String) -> ShareCardContent {
+        let totals = engine.totals
+        let chosen = LoyaltyColourway.named(appIcon).flatMap { engine.isUnlocked($0) ? $0 : nil } ?? .sunrise
+        return ShareCardContent(level: totals.level, points: totals.points, streak: totals.streak, colourway: chosen)
+    }
+
     /// The card as a PNG, 2400 by 1260 pixels.
     static func pngData(_ content: ShareCardContent) -> Data? {
         let renderer = ImageRenderer(content: ShareCardView(content: content).environment(\.colorScheme, .light))
@@ -106,16 +113,27 @@ struct ShareCardView: View {
 /// so closing Settings before a share completes does not lose the points.
 @MainActor final class ShareCardSharer: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDelegate {
     private let onShared: () -> Void
+    private var onClose: (() -> Void)?
     init(onShared: @escaping () -> Void) { self.onShared = onShared }
 
-    func present(_ content: ShareCardContent, from view: NSView) {
-        guard let url = ShareCard.fileURL(for: content) else { return }
+    /// `onClose` runs when the sheet closes, whether or not something was chosen.
+    func present(_ content: ShareCardContent, from view: NSView, onClose: (() -> Void)? = nil) {
+        guard let url = ShareCard.fileURL(for: content) else { onClose?(); return }
+        self.onClose = onClose
         let picker = NSSharingServicePicker(items: [url])
         picker.delegate = self
         picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
     }
 
     nonisolated func sharingServicePicker(_ picker: NSSharingServicePicker, delegateFor service: NSSharingService) -> NSSharingServiceDelegate? { self }
+
+    nonisolated func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        Task { @MainActor in
+            let closed = self.onClose
+            self.onClose = nil
+            closed?()
+        }
+    }
 
     nonisolated func sharingService(_ service: NSSharingService, didShareItems items: [Any]) {
         Task { @MainActor in self.onShared() }

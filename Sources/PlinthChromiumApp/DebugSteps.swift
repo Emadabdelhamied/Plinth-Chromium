@@ -21,6 +21,8 @@ import PlinthSidebar
 /// The welcome guide and peek (DebugWelcomePeekSteps.swift): welcome [card] · welcomestate · welcomenext ·
 /// welcomeback · welcomego <card> · welcomeskip · welcomeimport · welcomekey <key> · peek <url> · peekstate · peekopen ·
 /// peekclose · peekfocuspage · key <key> · peekclickout · shiftclick <css>
+///
+/// The level-up card (LevelUp/DebugLevelUpSteps.swift): levelup [n] [from m] [still] · levelup state|dismiss|live|…
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -244,6 +246,8 @@ enum DebugSteps {
             let page = window()?.selectedPageID
             let kept = page.flatMap { app.pool.existing($0) } === browser
             log("promote: minis=\(app.miniWindows.count) selected=\(page.flatMap { store.page($0)?.url.absoluteString } ?? "-") sameBrowser=\(kept)")
+        case "levelup":
+            await levelUpStep(arg, app)
         case "quit":
             NSApp.terminate(nil)
         default:

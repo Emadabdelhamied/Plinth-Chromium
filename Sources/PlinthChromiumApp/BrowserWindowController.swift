@@ -257,6 +257,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         dropResumeCardIfStale()
         syncResumeCardWindow()
         syncPeek()
+        app.loyalty?.cards.layout(in: self)
         keepOverlayOnTop()
         for id in chrome.attached.keys where !ids.contains(id) { chrome.attached[id] = nil }
         app.nativeVideo.refreshAll()
@@ -333,11 +334,11 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         return f
     }
 
-    /// Pages are children of the window too; the resume card and the peek card with its page (when
-    /// showing) and then the overlay stay above all of them, with the welcome guide on top while it is open. Child windows stack in the order they were
+    /// Pages are children of the window too; the resume card, the level-up card and the peek card with its
+    /// page (when showing) and then the overlay stay above all of them, with the welcome guide on top while it is open. Child windows stack in the order they were
     /// added, so those are re-added last when they aren't.
     func keepOverlayOnTop() {
-        let floating: [NSWindow] = [resumeCardWindow, peek?.window, peek?.browser?.hostWindow].compactMap { $0 }
+        let floating: [NSWindow] = [resumeCardWindow, app.loyalty?.cards.window, peek?.window, peek?.browser?.hostWindow].compactMap { $0 }
             .filter { $0.parent === window } + [overlay] + [app.welcome?.window].compactMap { $0 }.filter { $0.parent === window }
         guard let children = window.childWindows,
               !zip(children.suffix(floating.count), floating).allSatisfy({ $0 === $1 }) || children.count < floating.count
@@ -511,6 +512,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         for id in shown { app.pool.existing(id)?.attach(to: nil, frame: .zero, cornerRadius: 0) }
         resumeTask?.cancel()
         if let card = resumeCardWindow { window.removeChildWindow(card); card.orderOut(nil) }
+        app.loyalty?.celebration.windowClosing(windowID)
         window.removeChildWindow(overlay)
         overlay.orderOut(nil)
         if let titleClickMonitor { NSEvent.removeMonitor(titleClickMonitor) }
