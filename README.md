@@ -65,7 +65,7 @@ Sites you stop using are put away on the shelf, with a snapshot of each page, so
 
 ### And more
 
-- **Chrome extensions** run as they do in Chrome, with their buttons in Plinth's toolbar.
+- **Chrome extensions** from the Web Store, with pinned buttons, badges and popups in Plinth's toolbar.
 - **Pins and pin folders**: drag pins together to make a folder, shown as an icon or as a list.
 - **Groups**: Plinth notices sites you use together and offers to group them.
 - **Import** bookmarks, history and passwords from Safari, Chrome, Firefox and other browsers on the Mac.
@@ -84,7 +84,7 @@ It's a Swift and AppKit app. It embeds Chromium through the [Chromium Embedded F
 | `PlinthCEF` | The Objective-C++ bridge: the runtime, profiles, and Chrome-style browsers in their own windows |
 | `PlinthChromiumHelper` | The helper executable for Chromium's GPU, renderer, utility and plugin processes |
 | `PlinthSidebar` | Pure logic for the sidebar (its model, the rail, and intents that become bar actions) |
-| `PlinthExtensions` | Reads installed extensions and their popups from the Chromium profile |
+| `PlinthExtensions` | Pure logic for extensions: the installed list, toolbar buttons, pins and popup placement |
 | `PlinthBrowserImport` | Bookmark, history and password import from other browsers, and password CSVs |
 | `PlinthChromiumApp` | The app shell: store and pages, windows, dock and sidebar, panels, menus, settings |
 | `PlinthChromium` | The executable, plus Sparkle for updates |

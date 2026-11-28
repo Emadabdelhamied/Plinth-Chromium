@@ -161,7 +161,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         pool = PagePool(siteKey: { [identity] in identity.key(for: $0) })
         pool.favicons.cacheDirectory = storageDirectory.appendingPathComponent("Favicons", isDirectory: true)
         snapshots = PageSnapshots(directory: storageDirectory.appendingPathComponent("Snapshots", isDirectory: true))
-        extensions = ExtensionsController(app: self, profileDirectory: chromiumProfileDirectory)
+        extensions = ExtensionsController(app: self)
         downloads = DownloadsModel()
         // A page opened straight onto a file has nothing to show once the file is down: close it then
         // (closing it sooner stops the download), or it would fetch the file again every time it is restored.
@@ -207,6 +207,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.recordDwell() }
         }
         didFinishLaunching = true
+        extensions.start()
         startSyncIfConfigured()
         let early = pendingOpenURLs
         pendingOpenURLs = []
@@ -299,7 +300,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         store.flush()
         bookmarks.flush()
         ShareCard.removeLeftovers()
-        extensions.closePopup()
+        extensions.terminate()
         flushAI()
         for mini in miniWindows { mini.closeBrowser() }
         // Closing for quit keeps every page in the store for next launch.
@@ -361,6 +362,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         pool.callbacks.didClose = { [weak self] id in self?.store.closePage(id) }
         pool.callbacks.hostReady = { [weak self] id in
             for c in self?.controllers.values ?? [:].values { c.hostReady(id) }
+            self?.extensions.pageAppeared()
         }
         pool.callbacks.activated = { [weak self] id in
             if let window = self?.windowShowing(id) { self?.lastMainWindowID = window }
@@ -404,6 +406,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             for id in ids { if let page = store.page(id) { pool.browser(for: page) } }
         case .selectionChanged(let window):
             controllers[window]?.refreshContent()
+            extensions.pageSelectionChanged(window)
         case .navigate(let id, let url):
             if let page = store.page(id) {
                 let existed = pool.existing(id) != nil
@@ -428,7 +431,10 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     func controller(for id: WindowID) -> BrowserWindowController? { controllers[id] }
     var allControllers: [BrowserWindowController] { Array(controllers.values) }
 
-    func mainWindowBecameKey(_ id: WindowID) { lastMainWindowID = id }
+    func mainWindowBecameKey(_ id: WindowID) {
+        lastMainWindowID = id
+        extensions.markFrontPage()
+    }
 
     func showController(for id: WindowID) {
         if let existing = controllers[id] { existing.window.makeKeyAndOrderFront(nil); return }

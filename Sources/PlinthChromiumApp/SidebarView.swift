@@ -69,7 +69,8 @@ struct SidebarHost: View {
             onSettings: { app.showSettings() },
             onBookmarks: { controller.toggleBookmarks() },
             onHistory: { controller.toggleHistory() },
-            extensions: AnyView(ExtensionsButton(app: app, controller: controller, palette: palette))
+            extensions: AnyView(ExtensionsButton(app: app, controller: controller, palette: palette)),
+            pinnedExtensions: AnyView(PinnedExtensions(app: app, controller: controller, palette: palette, rail: collapsed))
         )
         // The rail opens the full sidebar over the page while the pointer rests on it.
         .onHover { inside in
@@ -125,6 +126,8 @@ struct SidebarView: View {
     let onBookmarks: () -> Void
     let onHistory: () -> Void
     let extensions: AnyView
+    /// The pinned extension buttons (in the rail, with the puzzle piece under them).
+    var pinnedExtensions: AnyView? = nil
 
     @State private var openFolder: UUID?
     @State private var closedListFolders: Set<UUID> = []
@@ -152,6 +155,7 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             addressField.padding(.horizontal, 10).padding(.top, 4)
+            pinnedExtensions
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !model.pins.isEmpty { pinned.padding(.horizontal, 10).padding(.top, 14) }
@@ -865,6 +869,7 @@ struct SidebarView: View {
             }
             .scrollIndicators(.never)
             iconButton("plus", help: "New page (⌘T)") { onAction(.newPage) }
+            pinnedExtensions
             downloadsButton
             badged(shelfCount) { iconButton("tray", help: "Shelf (⇧⌘L)") { onAction(.openShelf) } }
                 .padding(.bottom, 8)

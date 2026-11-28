@@ -9,9 +9,11 @@ import PlinthSidebar
 ///   PLINTH_STEPS="wait 3; open https://example.com; layout sidebar; state; select 1; pin; quit"
 ///
 /// wait <s> · open <url> · nav <url> · select <n> (⌘-number) · pin · unpin · folder · keep · putaway ·
-/// split · layout dock|sidebar · collapse · command · shelf · close · extensions · popup <n> · state ·
+/// split · layout dock|sidebar · collapse · command · shelf · close · state ·
 /// js <script> · readtext · dwell <s> · meaning <query> · restore · card · clickcard · mini <url> · promote · promotekey ·
 /// minikey · eval <expr> · zoom [in|out|reset] · setting <name> on|off · private <url> · quit
+///
+/// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
 /// Bookmarks, history, import, passwords and sync (DebugFeatureSteps.swift): bookmark · bookmarks · history ·
 /// bmstate · historycount · clearhistory · import <browser> · pw add|list|answer|pending|delete|clear … ·
@@ -96,16 +98,6 @@ enum DebugSteps {
             if !arg.isEmpty { app.keyController?.ask(arg) }
         case "close":
             app.keyController?.dismissPanel()
-        case "extensions":
-            app.extensions.refresh()
-            log("extensions: " + app.extensions.installed.map { "\($0.name) [\($0.id)] popup=\($0.popupURL?.absoluteString ?? "-")" }.joined(separator: " | "))
-        case "popup":
-            let index = (Int(arg) ?? 1) - 1
-            app.extensions.refresh()
-            guard let controller = app.keyController, app.extensions.installed.indices.contains(index) else { log("no such extension"); return }
-            let frame = controller.window.frame
-            app.extensions.openPopup(app.extensions.installed[index], from: controller.window,
-                                     anchor: NSRect(x: frame.maxX - 60, y: frame.maxY - 34, width: 28, height: 28))
         case "js":
             if let page = window()?.selectedPageID { app.pool.existing(page)?.executeJavaScript(arg) }
         case "state":
@@ -150,8 +142,6 @@ enum DebugSteps {
                                                                 siteNames: [sites[0].name, sites[1].name]))
                 log("group \(store.group(id)?.name ?? "-")")
             }
-        case "popupjs":
-            app.extensions.runInPopup(arg)
         case "windows":
             for w in NSApp.windows where w.isVisible {
                 log("window \(type(of: w)) id=\(w.identifier?.rawValue ?? "-") \(NSStringFromRect(w.frame)) child=\(w.parent != nil)")
@@ -247,7 +237,7 @@ enum DebugSteps {
         case "quit":
             NSApp.terminate(nil)
         default:
-            if await !runFeature(command, arg, app) { log("unknown step \(command)") }
+            if await !runFeature(command, arg, app), await !runExtensions(command, arg, app) { log("unknown step \(command)") }
         }
         log("done \(command) \(arg)")
     }

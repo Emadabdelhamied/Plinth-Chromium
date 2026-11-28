@@ -154,8 +154,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         guard point.y > height - 38 else { return false }
         switch geometry.layout {
         case .dock:
-            // The extensions button sits at the top right.
-            return point.x < (window.contentView?.bounds.width ?? 0) - 48
+            // The extension buttons sit at the top right.
+            return point.x < (window.contentView?.bounds.width ?? 0) - app.extensions.stripWidth(in: windowID)
         case .sidebar:
             let column = geometry.sidebarColumnWidth
             // Over the page's top margin, or the sidebar's header between the traffic lights and its buttons.

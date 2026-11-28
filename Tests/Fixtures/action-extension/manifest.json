@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Plinth Action Test",
+  "version": "1.0",
+  "description": "Checks toolbar behaviour in Plinth Chromium: an action with no popup, a badge, and pages where it is off.",
+  "permissions": ["activeTab", "scripting", "tabs", "contextMenus"],
+  "action": { "default_title": "Plinth Action Test" },
+  "background": { "service_worker": "background.js" },
+  "options_ui": { "page": "options.html", "open_in_tab": false }
+}

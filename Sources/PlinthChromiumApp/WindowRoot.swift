@@ -176,7 +176,7 @@ struct EmptyWindow: View {
     }
 }
 
-/// The strip behind the traffic lights in the dock layout, with the extensions button on the right.
+/// The strip behind the traffic lights in the dock layout, with the extension buttons on the right.
 struct TopStrip: View {
     let app: ChromiumApp
     let controller: BrowserWindowController
@@ -187,7 +187,7 @@ struct TopStrip: View {
             Spacer().frame(width: 76)   // traffic lights
             PlinthMarkView(size: 18).opacity(0.9).help("Plinth")
             Spacer()
-            ExtensionsButton(app: app, controller: controller, palette: palette)
+            ExtensionStrip(app: app, controller: controller, palette: palette)
                 .padding(.trailing, 10)
         }
         .frame(maxHeight: .infinity)
