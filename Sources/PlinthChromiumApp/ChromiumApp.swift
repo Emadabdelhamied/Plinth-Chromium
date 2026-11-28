@@ -142,6 +142,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// The Chromium profile folder for the shared profile (extensions live here).
     var chromiumProfileDirectory: URL { storageDirectory.appendingPathComponent("Chromium/Default", isDirectory: true) }
 
+    /// The Chromium profile folder behind the pages a window is showing.
+    func chromiumProfileDirectory(for window: WindowID) -> URL { chromiumProfileDirectory }
+
     // MARK: Launch
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -198,7 +201,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             }
         }
         for window in store.windows where !window.isPrivate { showController(for: window.id) }
-        NSApp.activate()
+        // Scripted checks run behind whatever the user is doing (PLINTH_BACKGROUND).
+        if env["PLINTH_BACKGROUND"] == nil { NSApp.activate() }
         dwellTimer = Timer.scheduledTimer(withTimeInterval: dwellInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.recordDwell() }
         }

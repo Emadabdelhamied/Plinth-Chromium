@@ -36,7 +36,8 @@ if [[ -n "$PROFILE" && "$IDENTITY" == "-" ]]; then
   exit 64
 fi
 NAME="Plinth Chromium"
-BUNDLE_ID="dev.getplinth.chromium"
+# A test copy can take its own ID, so it never stands in for the installed app (SKIP_REGISTER=1 too).
+BUNDLE_ID="${BUNDLE_ID:-dev.getplinth.chromium}"
 VERSION="${VERSION:-0.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 # Where the app goes (release builds use build/release, so a copy you're running in build/ is left alone).
@@ -46,8 +47,8 @@ SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
 SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
 
 Scripts/fetch-cef.sh >/dev/null
-swift build -c "$CONFIG" --product PlinthChromium
-swift build -c "$CONFIG" --product PlinthChromiumHelper
+swift build -c "$CONFIG" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromium
+swift build -c "$CONFIG" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromiumHelper
 BIN="$(swift build -c "$CONFIG" --show-bin-path)"
 
 mkdir -p "$OUT_DIR"
@@ -187,5 +188,7 @@ else
   codesign --verify --strict "$APP"
 fi
 # Register the build so macOS knows its drag types straight away.
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
+if [[ "${SKIP_REGISTER:-0}" != 1 ]]; then
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
+fi
 echo "$APP"
