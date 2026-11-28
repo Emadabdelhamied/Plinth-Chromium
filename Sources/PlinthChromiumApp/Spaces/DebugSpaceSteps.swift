@@ -5,7 +5,9 @@ import PlinthModel
 /// `space next|prev` · `space move <n>` (the current site) · `space profile <name>` (a new profile for this
 /// space) · `space colour <hex> [hex]` · `space icon <icon>` · `space domains <list>` · `space editor [new]` ·
 /// `space save <name>` (saves a fresh draft) · `space delete <n>` · `sharepin` (the first pin) ·
-/// `link <url> [bundle id]` (a link from another app) · `cookie` (the page's `document.cookie`).
+/// `link <url> [bundle id]` (a link from another app).
+/// `render <png>` draws Plinth's own views (not the pages) to a file, which works with the screen locked;
+/// `render <png> settings` draws the Settings window.
 extension DebugSteps {
     static func runSpaces(_ command: String, _ arg: String, _ app: ChromiumApp) -> Bool {
         let store = app.store!
@@ -51,6 +53,12 @@ extension DebugSteps {
             case "delete": if let id = numbered(rest) { store.deleteSpace(id) }
             default: log("unknown space step \(verb)")
             }
+        case "render":
+            let target = verb
+            let wanted: [NSWindow] = rest == "settings"
+                ? [SettingsWindowController.shared?.window].compactMap { $0 }
+                : app.controller(for: window).map { [$0.window, $0.overlay] } ?? []
+            log(render(wanted, to: URL(fileURLWithPath: target)) ? "rendered \(target)" : "render failed")
         case "sharepin":
             if let pin = store.pins.first { store.setPinShared(pin.id, !pin.isShared) }
         case "link":
@@ -61,6 +69,25 @@ extension DebugSteps {
             return false
         }
         return true
+    }
+
+    /// The windows' own views, bottom first, composited on the first one's bounds.
+    private static func render(_ windows: [NSWindow], to url: URL) -> Bool {
+        guard let base = windows.first, let content = base.contentView else { return false }
+        let size = content.bounds.size
+        let image = NSImage(size: size)
+        image.lockFocus()
+        for window in windows {
+            guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            rep.draw(in: NSRect(x: window.frame.minX - base.frame.minX, y: window.frame.minY - base.frame.minY,
+                                width: view.bounds.width, height: view.bounds.height),
+                     from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+        }
+        image.unlockFocus()
+        guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+        else { return false }
+        return (try? png.write(to: url)) != nil
     }
 
     private static func logSpaces(_ app: ChromiumApp, _ window: WindowID) {

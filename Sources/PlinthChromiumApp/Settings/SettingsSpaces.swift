@@ -33,6 +33,8 @@ struct SpacesSettingsView: View {
                             .disabled(spaces.count < 2)
                     }
                     .controlSize(.small)
+                    // A long caption wraps rather than squeezing the buttons.
+                    .fixedSize()
                 }
             }
             SettingsDivider()

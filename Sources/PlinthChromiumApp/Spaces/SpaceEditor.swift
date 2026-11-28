@@ -41,7 +41,7 @@ struct SpaceEditor: View {
                 }
                 .padding(16)
             }
-            .frame(maxHeight: 430)
+            .frame(maxHeight: 480)
             Rectangle().fill(p.divider).frame(height: 1)
             footer(p)
         }

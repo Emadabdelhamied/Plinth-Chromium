@@ -171,11 +171,21 @@ extension DebugSteps {
         let store = app.store!
         guard app.isScratchProfile else { log("\(command): needs a scratch profile"); return }
         if command == "arcstate" {
-            let open = store.windows.reduce(0) { $0 + $1.sites.reduce(0) { $0 + $1.pages.count } }
+            let pages = store.windows.flatMap { $0.allSites.flatMap(\.pages) }
+            let open = pages.count
+            let perSpace = store.spaces.map { space in
+                let tabs = store.windows.reduce(0) { total, w in
+                    total + (w.spaceID == space.id ? w.sites : w.parked.first { $0.space == space.id }?.sites ?? []).flatMap(\.pages).count
+                }
+                return "pins:\(store.pins.filter { $0.space == space.id }.count)/tabs:\(tabs)/colours:\(space.colours.count)/"
+                    + "profile:\(space.profile == nil ? "default" : "own")/symbol:\(space.iconIsSymbol)"
+            }
+            log("arcstate: spaces=\(perSpace) profiles=\(store.profiles.count) shared=\(store.pins.filter(\.isShared).count) "
+                + "problems=\(store.checkInvariants().count) historyByProfile=\(([nil] + store.profiles.map { Optional($0.id) }).map { store.history(profile: $0).count })")
             log("arcstate: pins=\(store.pins.count) pinFolders=\(store.pinFolders.count) openPages=\(open) "
                 + "shelf=\(store.shelf.reduce(0) { $0 + $1.pages.count }) bookmarks=\(app.bookmarks.bookmarks.count) "
                 + "bookmarkFolders=\(app.bookmarks.folders.count) history=\(store.history.count) "
-                + "loadedPages=\(store.windows.flatMap { $0.sites.flatMap(\.pages) }.filter { app.pool.existing($0.id) != nil }.count) "
+                + "loadedPages=\(pages.filter { app.pool.existing($0.id) != nil }.count) "
                 + "search=\(app.settings.value.searchEngine.kind.rawValue)")
             return
         }
