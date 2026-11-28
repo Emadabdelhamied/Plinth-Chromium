@@ -21,6 +21,9 @@ import PlinthSidebar
 /// The welcome guide and peek (DebugWelcomePeekSteps.swift): welcome [card] · welcomestate · welcomenext ·
 /// welcomeback · welcomego <card> · welcomeskip · welcomeimport · welcomekey <key> · peek <url> · peekstate · peekopen ·
 /// peekclose · peekfocuspage · key <key> · peekclickout · shiftclick <css>
+///
+/// The command bar (DebugSearchSteps.swift): location · type <text> · up · down · return [cmd|option] ·
+/// head <query> · newwindow · window <n> · minimise <n> · closewindow <n> · tabs · appearance light|dark
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -247,6 +250,7 @@ enum DebugSteps {
         case "quit":
             NSApp.terminate(nil)
         default:
+            if await runSearch(command, arg, app) { break }
             if await !runFeature(command, arg, app) { log("unknown step \(command)") }
         }
         log("done \(command) \(arg)")
