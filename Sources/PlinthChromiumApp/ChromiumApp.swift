@@ -156,7 +156,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         resolver.engine = settings.value.searchEngine
         accentChoice = settings.value.accent
         store = BrowserStore(identity: identity, namer: PageNamer(), fader: Self.fader(for: settings.value.fadeBehavior),
-                             storageDirectory: storageDirectory)
+                             storageDirectory: storageDirectory, groupPolicy: DebugSteps.groupPolicy(env))
+        store.groupSuggestionsEnabled = prefs.value.suggestGroups
         bookmarks = BookmarkStore(storageDirectory: storageDirectory)
         pool = PagePool(siteKey: { [identity] in identity.key(for: $0) })
         pool.favicons.cacheDirectory = storageDirectory.appendingPathComponent("Favicons", isDirectory: true)
@@ -186,7 +187,10 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         setUpAI()
         settings.observe { [weak self] old, new in self?.settingsDidChange(from: old, to: new) }
         prefs.observe { [weak self] old, new in
-            guard let self, old.tabLayout != new.tabLayout || old.sidebarCollapsed != new.sidebarCollapsed else { return }
+            guard let self else { return }
+            self.store.groupSuggestionsEnabled = new.suggestGroups
+            guard old.tabLayout != new.tabLayout || old.sidebarCollapsed != new.sidebarCollapsed
+                    || old.suggestGroups != new.suggestGroups else { return }
             for c in self.controllers.values { c.refreshContent() }
         }
         NSApp.mainMenu = MainMenu.build(app: self)
@@ -475,6 +479,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     private func recordDwell() {
         guard NSApp.isActive else { return }
         store.noteCoOpen(seconds: dwellInterval)
+        noteGroupSuggestionOnScreen(seconds: dwellInterval)
         loyaltyTick()
         guard let id = keyWindowID, let window = store.window(id) else { return }
         for page in window.visiblePageIDs {

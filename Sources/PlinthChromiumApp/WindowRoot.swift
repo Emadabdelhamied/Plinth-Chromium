@@ -237,7 +237,8 @@ struct DockAccessoryRow: View {
             } else if let suggestion = app.visibleGroupSuggestion(for: windowID) {
                 GroupSuggestionView(suggestion: suggestion, accent: accent, icon: { app.pool.favicons.image(for: $0) },
                                     onGroup: { store.showGroup(store.acceptSuggestion(suggestion), in: windowID) },
-                                    onNotNow: { app.notNow(suggestion) })
+                                    onNotNow: { app.notNow(suggestion) },
+                                    onNeverSuggest: { app.stopSuggestingGroups(declining: suggestion) })
             }
             Spacer(minLength: 0)
         }

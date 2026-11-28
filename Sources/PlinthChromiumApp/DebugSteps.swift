@@ -21,6 +21,9 @@ import PlinthSidebar
 /// The welcome guide and peek (DebugWelcomePeekSteps.swift): welcome [card] · welcomestate · welcomenext ·
 /// welcomeback · welcomego <card> · welcomeskip · welcomeimport · welcomekey <key> · peek <url> · peekstate · peekopen ·
 /// peekclose · peekfocuspage · key <key> · peekclickout · shiftclick <css>
+///
+/// Group suggestions (DebugGroupSteps.swift): groupuse <rounds> · groupoffer · groupstate · groupnotnow ·
+/// groupnever · groupson
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -247,7 +250,7 @@ enum DebugSteps {
         case "quit":
             NSApp.terminate(nil)
         default:
-            if await !runFeature(command, arg, app) { log("unknown step \(command)") }
+            if await !runFeature(command, arg, app), !runGroups(command, arg, app) { log("unknown step \(command)") }
         }
         log("done \(command) \(arg)")
     }
