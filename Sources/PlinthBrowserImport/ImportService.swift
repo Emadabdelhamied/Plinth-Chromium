@@ -71,9 +71,6 @@ public enum ImportService {
                 if result.added > 0 {
                     report.notes.append("Bookmarks were added to Bookmarks, in a folder named \"\(root)\" with their own folders.")
                 }
-                if source == .arc {
-                    report.notes.append("Arc has no bookmarks file, so Plinth imported the tabs saved in Arc's sidebar.")
-                }
                 if source == .zen {
                     report.notes.append("Zen's pinned tabs and Essentials aren't imported; only its bookmarks are.")
                 }
@@ -107,6 +104,8 @@ public enum ImportService {
     /// The top-level bookmark folder an import goes into, e.g. "Imported from Brave".
     public static func folderName(for source: ImportSource) -> String { "Imported from \(source.displayName)" }
 
+    /// For Arc this is only its profiles' bookmarks. The sidebar (spaces, pins, folders, tabs) is read
+    /// with `ArcImport.read` and placed by the app.
     static func readBookmarks(_ source: ImportSource, home: URL) throws(ImportFailure) -> [ImportedBookmark] {
         switch source.family {
         case .safari: try SafariReader.bookmarks(home: home)
@@ -119,7 +118,8 @@ public enum ImportService {
     static func readHistory(_ source: ImportSource, home: URL, limit: Int) throws(ImportFailure) -> [ImportedVisit] {
         switch source.family {
         case .safari: try SafariReader.history(home: home, limit: limit)
-        case .chromium: try ChromiumReader.history(source, home: home, limit: limit)
+        case .chromium:
+            if source == .arc { try ArcReader.history(home: home, limit: limit) } else { try ChromiumReader.history(source, home: home, limit: limit) }
         case .firefox: try FirefoxReader.history(source, home: home, limit: limit)
         }
     }

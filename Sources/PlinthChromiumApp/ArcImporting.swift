@@ -1,0 +1,179 @@
+import Foundation
+import PlinthBrowserImport
+import PlinthCEF
+import PlinthModel
+import PlinthStore
+
+/// What to bring over from Arc. The search engine and sign-ins change how Plinth behaves, so they
+/// are off until asked for.
+struct ArcImportChoices: Equatable {
+    var pins = true
+    var openTabs = true
+    var history = true
+    var bookmarks = true
+    var searchEngine = false
+    /// Cookies. Reading them makes macOS ask for the Keychain.
+    var signIns = false
+
+    var isEmpty: Bool { !(pins || openTabs || history || bookmarks || searchEngine || signIns) }
+}
+
+struct ArcImportOutcome: Equatable {
+    var sidebar = ArcSidebarReport()
+    var history = 0
+    var bookmarks = 0
+    var cookies = 0
+    var notes: [String] = []
+}
+
+extension ChromiumApp {
+    /// The window imported tabs go to: the one in use, never a private one.
+    private var arcImportWindow: WindowID {
+        if let id = keyWindowID, !store.isPrivate(window: id) { return id }
+        return store.windows.first { !$0.isPrivate }?.id ?? store.createWindow()
+    }
+
+    /// Imports what `choices` asks for from `data` (read with `ArcImport.read`). The sidebar goes to
+    /// `destination`; without one, to Plinth's one bar. Running it again adds nothing twice.
+    func importArc(_ data: ArcImport, _ choices: ArcImportChoices,
+                   destination: ArcDestination? = nil) async throws(ImportFailure) -> ArcImportOutcome {
+        var outcome = ArcImportOutcome()
+        var failures: [ImportFailure] = []
+        let home = importHome
+
+        if choices.pins || choices.openTabs {
+            if let failure = data.sidebarFailure {
+                failures.append(failure)
+                outcome.notes.append("Arc's sidebar wasn't imported. " + failure.message)
+            } else {
+                let place = destination ?? SingleSpaceArcDestination(store: store, bookmarks: bookmarks, window: arcImportWindow)
+                outcome.sidebar = ArcSidebarImport.run(data.sidebar, profileName: data.profileName,
+                                                       pins: choices.pins, tabs: choices.openTabs, into: place)
+                outcome.notes += ArcImportCopy.sidebarNotes(outcome.sidebar, data: data, pins: choices.pins,
+                                                            oneBar: destination == nil)
+            }
+        }
+
+        let wantsBookmarks = choices.bookmarks && data.bookmarkCount > 0
+        if choices.history || wantsBookmarks {
+            do {
+                let report = try await ImportService.run(.arc, bookmarks: wantsBookmarks, history: choices.history,
+                                                         into: store, bookmarkStore: bookmarks, home: home)
+                outcome.history = report.historyImported
+                outcome.bookmarks = report.bookmarksImported
+                outcome.notes += report.notes
+            } catch {
+                let failure = error as? ImportFailure ?? ImportFailure(kind: .unreadable, message: "The import didn't finish.")
+                failures.append(failure)
+                outcome.notes.append(failure.message)
+            }
+        }
+
+        if choices.searchEngine, let found = data.searchEngine {
+            settings.update { $0.searchEngine = found.engine }
+            outcome.notes.append("Plinth now searches with \(found.name).")
+        }
+
+        if choices.signIns {
+            let keys = safeStorageKeys
+            let read = await Task.detached { () -> Result<ImportedCookies, ImportFailure> in
+                do throws(ImportFailure) { return .success(try ImportService.cookies(from: .arc, home: home, keys: keys)) }
+                catch { return .failure(error) }
+            }.value
+            switch read {
+            case .success(let found):
+                outcome.cookies = await keep(found.cookies, in: .shared)
+                let left = found.partitioned + found.undecryptable + found.cookies.count - outcome.cookies
+                if left > 0 { outcome.notes.append("\(ArcImportCopy.counted(left, "cookie")) couldn't be brought over, so a few sites may ask you to sign in.") }
+            case .failure(let failure):
+                failures.append(failure)
+                outcome.notes.append("Sign-ins weren't imported. " + failure.message)
+            }
+        }
+
+        // Nothing at all came over: report why rather than an empty success.
+        if let first = failures.first, !outcome.sidebar.addedAnything, outcome.history == 0, outcome.bookmarks == 0,
+           outcome.cookies == 0 {
+            throw first
+        }
+        return outcome
+    }
+
+    private func keep(_ cookies: [ImportedCookie], in profile: PCEFProfile) async -> Int {
+        let converted = cookies.map { source in
+            let cookie = PCEFCookie()
+            cookie.host = source.host
+            cookie.name = source.name
+            cookie.value = source.value
+            cookie.path = source.path
+            cookie.isSecure = source.isSecure
+            cookie.isHTTPOnly = source.isHTTPOnly
+            cookie.expires = source.expires
+            cookie.sameSite = source.sameSite
+            cookie.priority = source.priority
+            return cookie
+        }
+        return await withCheckedContinuation { done in
+            profile.storeCookies(converted) { done.resume(returning: $0) }
+        }
+    }
+}
+
+/// The words the Arc import screen and its results use.
+enum ArcImportCopy {
+    static func counted(_ n: Int, _ noun: String, _ plural: String? = nil) -> String {
+        "\(n.formatted()) \(n == 1 ? noun : plural ?? noun + "s")"
+    }
+
+    static func list(_ parts: [String]) -> String {
+        parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1] : parts.first ?? ""
+    }
+
+    /// "5 favourites and 7 pinned tabs in 2 folders, from 3 spaces."
+    static func pinsSummary(_ sidebar: ArcSidebar) -> String {
+        let favourites = sidebar.favouriteTabs.count, pinned = sidebar.pinnedTabs.count, folders = sidebar.folderCount
+        guard favourites + pinned > 0 else { return "Arc has none." }
+        var tabs = counted(pinned, "pinned tab")
+        if folders > 0 { tabs += " in " + counted(folders, "folder") }
+        return "\(list([counted(favourites, "favourite"), tabs])), from \(counted(sidebar.spaces.count, "space"))."
+    }
+
+    static func summary(_ outcome: ArcImportOutcome) -> String {
+        let s = outcome.sidebar
+        var parts: [String] = []
+        if s.favouritePins + s.pins > 0 {
+            var text = counted(s.favouritePins + s.pins, "pin")
+            if s.pinFolders > 0 { text += " (\(counted(s.pinFolders, "pin folder")))" }
+            parts.append(text)
+        }
+        if s.openTabs > 0 { parts.append(counted(s.openTabs, "open tab")) }
+        if s.shelved > 0 { parts.append(counted(s.shelved, "page") + " on the shelf") }
+        if s.bookmarked + outcome.bookmarks > 0 { parts.append(counted(s.bookmarked + outcome.bookmarks, "bookmark")) }
+        if outcome.history > 0 { parts.append(counted(outcome.history, "history entry", "history entries")) }
+        if outcome.cookies > 0 { parts.append(counted(outcome.cookies, "cookie")) }
+        if parts.isEmpty { return "Nothing new to import: Plinth already has it." }
+        return "Imported \(list(parts))."
+    }
+
+    /// Says where things went, and everything that didn't come over as it was.
+    static func sidebarNotes(_ report: ArcSidebarReport, data: ArcImport, pins: Bool, oneBar: Bool) -> [String] {
+        var notes: [String] = []
+        if oneBar, report.spaces > 1, report.addedAnything {
+            let names = list(data.spaces.map(\.name))
+            notes.append("Plinth keeps one bar, so \(names) share it.")
+        }
+        if report.bookmarked > 0 {
+            notes.append("A site can be pinned once. \(counted(report.bookmarked, "other tab")) \(report.bookmarked == 1 ? "is" : "are") in Bookmarks (⌥⌘B), in \"\(ImportService.folderName(for: .arc))\", in folders like Arc's.")
+        }
+        if report.alreadyThere > 0 {
+            notes.append("\(counted(report.alreadyThere, "tab")) \(report.alreadyThere == 1 ? "was" : "were") already in Plinth, or listed twice in Arc.")
+        }
+        if report.splitViews > 0 { notes.append("Tabs from Arc's split views came over one by one.") }
+        if report.notWeb > 0 {
+            notes.append("\(counted(report.notWeb, "tab")) \(report.notWeb == 1 ? "was" : "were") left out because \(report.notWeb == 1 ? "it isn't a web page" : "they aren't web pages") (an extension or Arc page).")
+        }
+        let other = data.sidebar.unsupported.values.reduce(0, +)
+        if pins, other > 0 { notes.append("\(counted(other, "item")) that only Arc can open, like easels and notes, \(other == 1 ? "was" : "were") left out.") }
+        return notes
+    }
+}

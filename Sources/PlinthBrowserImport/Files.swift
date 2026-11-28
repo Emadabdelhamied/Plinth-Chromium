@@ -2,18 +2,18 @@ import Foundation
 import SQLite3
 
 /// One bookmark read from another browser.
-struct ImportedBookmark: Sendable, Equatable {
-    var title: String
-    var url: URL
-    /// The folders it sat in, outermost first. Empty at the top level (and for Arc, which has none).
-    var folder: [String] = []
+public struct ImportedBookmark: Sendable, Equatable {
+    public var title: String
+    public var url: URL
+    /// The folders it sat in, outermost first. Empty at the top level.
+    public var folder: [String] = []
 }
 
 /// One visit read from another browser.
-struct ImportedVisit: Sendable, Equatable {
-    var title: String
-    var url: URL
-    var date: Date
+public struct ImportedVisit: Sendable, Equatable {
+    public var title: String
+    public var url: URL
+    public var date: Date
 }
 
 /// What an import did, in numbers and plain-language notes the UI shows as is.

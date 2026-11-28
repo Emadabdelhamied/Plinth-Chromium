@@ -40,7 +40,7 @@ struct ImportSettingsView: View {
     var body: some View {
         SettingsPage(title: "Import", subtitle: ImportCopy.bookmarksExplanation) {
             ForEach(installed) { source in
-                ImportCard(app: app, source: source)
+                if source == .arc { ArcImportCard(app: app) } else { ImportCard(app: app, source: source) }
             }
             let missing = ImportSource.allCases.filter { !installed.contains($0) }
             if !missing.isEmpty {
@@ -115,22 +115,7 @@ private struct ImportCard: View {
 
     @ViewBuilder private func problem(_ failure: ImportFailure) -> some View {
         SettingsDivider()
-        SettingsNote(text: failure.message, tone: .error)
-        switch failure.kind {
-        case .permissionDenied:
-            SettingsNote(text: "In System Settings ▸ Privacy & Security ▸ Full Disk Access, turn on Plinth, then try again.", tone: .warning)
-            HStack {
-                SettingsButton(title: "Open Full Disk Access") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14).padding(.bottom, 10)
-        case .notFound:
-            SettingsNote(text: "Open \(source.displayName) once so it creates its data, then try again.")
-        case .unreadable:
-            SettingsNote(text: "Quit \(source.displayName) and try again.")
-        }
+        ImportProblemRows(source: source, failure: failure)
     }
 
     private func start() {
@@ -146,6 +131,31 @@ private struct ImportCard: View {
                 failure = ImportFailure(kind: .unreadable, message: "The import didn't finish.")
             }
             running = false
+        }
+    }
+}
+
+/// Why an import failed and what to do about it, as rows of a card.
+struct ImportProblemRows: View {
+    let source: ImportSource
+    let failure: ImportFailure
+
+    var body: some View {
+        SettingsNote(text: failure.message, tone: .error)
+        switch failure.kind {
+        case .permissionDenied:
+            SettingsNote(text: "In System Settings ▸ Privacy & Security ▸ Full Disk Access, turn on Plinth, then try again.", tone: .warning)
+            HStack {
+                SettingsButton(title: "Open Full Disk Access") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.bottom, 10)
+        case .notFound:
+            SettingsNote(text: "Open \(source.displayName) once so it creates its data, then try again.")
+        case .unreadable:
+            SettingsNote(text: "Quit \(source.displayName) and try again.")
         }
     }
 }

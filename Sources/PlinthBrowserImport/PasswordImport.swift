@@ -8,8 +8,10 @@ public struct ImportedLogin: Sendable, Equatable {
     public var username: String
     public var password: String
     public var created: Date?
-    public init(url: URL, username: String, password: String, created: Date? = nil) {
-        self.url = url; self.username = username; self.password = password; self.created = created
+    /// The Chromium profile folder it came from ("" for other browsers and CSV files).
+    public var profile: String
+    public init(url: URL, username: String, password: String, created: Date? = nil, profile: String = "") {
+        self.url = url; self.username = username; self.password = password; self.created = created; self.profile = profile
     }
 }
 
@@ -86,45 +88,58 @@ enum ChromiumPasswords {
         return String(data: plain, encoding: .utf8)
     }
 
-    /// Every profile's Login Data (and the account-synced copy newer versions keep beside it).
-    static func loginFiles(_ source: ImportSource, home: URL) -> [URL] {
-        var files: [URL] = []
-        for profile in ChromiumProfiles.discover(source, home: home) {
-            for name in ["Login Data", "Login Data For Account"] {
-                let url = profile.folder.appendingPathComponent(name)
-                if Probe.state(url) == .exists { files.append(url) }
+    /// A saved login as stored, its password still encrypted.
+    struct Encrypted {
+        var url: URL
+        var username: String
+        var blob: Data
+        var created: Date?
+        var profile: String
+    }
+
+    /// One profile's Login Data (and the account-synced copy newer versions keep beside it).
+    static func encrypted(in folder: URL, source: ImportSource) throws(ImportFailure) -> [Encrypted] {
+        var out: [Encrypted] = []
+        for name in ["Login Data", "Login Data For Account"] {
+            let file = folder.appendingPathComponent(name)
+            guard Probe.state(file) == .exists else { continue }
+            try withDatabaseCopy(file, source: source, what: "saved passwords") { db throws(ImportFailure) in
+                try query(db, "SELECT origin_url, username_value, password_value, date_created FROM logins WHERE blacklisted_by_user = 0",
+                          source: source, what: "saved passwords") { row in
+                    guard let url = httpURL(text(row, 0)) else { return }
+                    let length = Int(sqlite3_column_bytes(row, 2))
+                    guard length > 0, let bytes = sqlite3_column_blob(row, 2) else { return }
+                    let created = sqlite3_column_int64(row, 3)
+                    out.append(Encrypted(url: url, username: text(row, 1), blob: Data(bytes: bytes, count: length),
+                                         created: created > 0 ? ChromiumReader.date(chromeTime: created) : nil,
+                                         profile: folder.lastPathComponent))
+                }
             }
         }
-        return files
+        return out
     }
 
     static func read(_ source: ImportSource, home: URL, keys: SafeStorageKeyProviding) throws(ImportFailure) -> [ImportedLogin] {
         guard let item = source.safeStorageItem else { throw Failures.unreadable(source, "saved passwords") }
-        let files = loginFiles(source, home: home)
-        if files.isEmpty {
+        let profiles = ChromiumProfiles.discover(source, home: home).filter { profile in
+            ["Login Data", "Login Data For Account"].contains { Probe.state(profile.folder.appendingPathComponent($0)) == .exists }
+        }
+        if profiles.isEmpty {
             if Probe.state(source.dataFolder(home: home)) == .denied { throw Failures.denied(source) }
             throw Failures.notFound(source, "saved passwords")
         }
+        var rows: [Encrypted] = []
+        for profile in profiles { rows += try encrypted(in: profile.folder, source: source) }
+        // Nothing saved: don't make macOS ask for the Keychain to unlock nothing.
+        if rows.isEmpty { return [] }
         let secret = try keys.safeStoragePassword(service: item.service, account: item.account)
         guard let key = key(fromSafeStorage: secret) else { throw Failures.unreadable(source, "saved passwords") }
 
         var out: [ImportedLogin] = []
         var undecryptable = 0
-        for file in files {
-            try withDatabaseCopy(file, source: source, what: "saved passwords") { db throws(ImportFailure) in
-                try query(db, "SELECT origin_url, username_value, password_value, date_created FROM logins WHERE blacklisted_by_user = 0",
-                          source: source, what: "saved passwords") { row in
-                    guard let url = httpURL(text(row, 0)) else { return }
-                    let username = text(row, 1)
-                    let length = Int(sqlite3_column_bytes(row, 2))
-                    guard length > 0, let bytes = sqlite3_column_blob(row, 2) else { return }
-                    let blob = Data(bytes: bytes, count: length)
-                    guard let password = decrypt(blob, key: key), !password.isEmpty else { undecryptable += 1; return }
-                    let created = sqlite3_column_int64(row, 3)
-                    out.append(ImportedLogin(url: url, username: username, password: password,
-                                             created: created > 0 ? ChromiumReader.date(chromeTime: created) : nil))
-                }
-            }
+        for row in rows {
+            guard let password = decrypt(row.blob, key: key), !password.isEmpty else { undecryptable += 1; continue }
+            out.append(ImportedLogin(url: row.url, username: row.username, password: password, created: row.created, profile: row.profile))
         }
         if out.isEmpty, undecryptable > 0 {
             throw ImportFailure(kind: .unreadable, message: "Plinth found \(undecryptable) saved password\(undecryptable == 1 ? "" : "s") in \(source.displayName) but couldn't decrypt them. They may use a newer format Plinth doesn't know yet: export them as a CSV file and import that instead.")

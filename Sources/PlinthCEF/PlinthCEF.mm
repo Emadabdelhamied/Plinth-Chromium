@@ -481,7 +481,77 @@ static CefRefPtr<CefValue> CefValueFromNSObject(id object) {
     return value;
 }
 
+@implementation PCEFCookie
+@end
+
+namespace {
+
+/// Counts Chromium's answers for one -storeCookies: call. Answers arrive on the UI thread.
+class CookieBatch : public CefBaseRefCounted {
+public:
+    CookieBatch(CefRefPtr<CefCookieManager> manager, size_t count, void (^completion)(NSInteger))
+        : manager_(manager), pending_(count), completion_([completion copy]) {}
+    void Answer(bool stored) {
+        if (stored) ++stored_;
+        if (pending_ > 0) --pending_;
+        if (pending_ > 0 || !completion_) return;
+        void (^completion)(NSInteger) = completion_;
+        completion_ = nil;
+        manager_->FlushStore(nullptr);
+        NSInteger stored_total = stored_;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(stored_total); });
+    }
+private:
+    CefRefPtr<CefCookieManager> manager_;
+    size_t pending_;
+    NSInteger stored_ = 0;
+    void (^completion_)(NSInteger);
+    IMPLEMENT_REFCOUNTING(CookieBatch);
+};
+
+class CookieAnswer : public CefSetCookieCallback {
+public:
+    explicit CookieAnswer(CefRefPtr<CookieBatch> batch) : batch_(batch) {}
+    void OnComplete(bool success) override { batch_->Answer(success); }
+private:
+    CefRefPtr<CookieBatch> batch_;
+    IMPLEMENT_REFCOUNTING(CookieAnswer);
+};
+
+}  // namespace
+
 @implementation PCEFProfile
+
+- (void)storeCookies:(NSArray<PCEFCookie *> *)cookies completion:(void (^)(NSInteger stored))completion {
+    CefRefPtr<CefCookieManager> manager = _context->GetCookieManager(nullptr);
+    if (!manager || cookies.count == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(0); });
+        return;
+    }
+    CefRefPtr<CookieBatch> batch = new CookieBatch(manager, cookies.count, completion);
+    for (PCEFCookie *source in cookies) {
+        CefCookie cookie;
+        CefString(&cookie.name) = CefFromNSString(source.name);
+        CefString(&cookie.value) = CefFromNSString(source.value);
+        CefString(&cookie.path) = CefFromNSString(source.path);
+        BOOL shared = [source.host hasPrefix:@"."];
+        // An empty domain makes a host-only cookie.
+        if (shared) CefString(&cookie.domain) = CefFromNSString(source.host);
+        cookie.secure = source.isSecure;
+        cookie.httponly = source.isHTTPOnly;
+        if (source.expires) {
+            cookie.has_expires = true;
+            // Microseconds since 1601, as Chromium counts.
+            cookie.expires.val = static_cast<int64_t>((source.expires.timeIntervalSince1970 + 11644473600.0) * 1000000.0);
+        }
+        cookie.same_site = static_cast<cef_cookie_same_site_t>(MIN(MAX(source.sameSite + 1, 0), 3));
+        cookie.priority = static_cast<cef_cookie_priority_t>(MIN(MAX(source.priority - 1, -1), 1));
+        NSString *url = [NSString stringWithFormat:@"%@://%@%@", source.isSecure ? @"https" : @"http",
+                                                   shared ? [source.host substringFromIndex:1] : source.host,
+                                                   [source.path hasPrefix:@"/"] ? source.path : @"/"];
+        if (!manager->SetCookie(CefFromNSString(url), cookie, new CookieAnswer(batch))) batch->Answer(false);
+    }
+}
 
 - (BOOL)setPreference:(NSString *)name value:(id)object {
     CefRefPtr<CefValue> value = CefValueFromNSObject(object);
