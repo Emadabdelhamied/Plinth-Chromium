@@ -36,8 +36,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)startWithCachePath:(NSString *)cachePath mockKeychain:(BOOL)mockKeychain;
 /// Chromium sometimes opens a browser of its own: a restored session, or an extension calling
 /// chrome.tabs.create / chrome.windows.create. Plinth closes those and gets their address here,
-/// to open as an ordinary page instead.
-@property (class, copy, nullable) void (^strayBrowserHandler)(NSString *url);
+/// with the folder of the profile that opened them, to open as an ordinary page instead.
+@property (class, copy, nullable) void (^strayBrowserHandler)(NSString *url, NSString *profilePath);
 /// Every download update from any page. Plinth takes downloads over from Chromium's own UI
 /// (which is hidden) and saves them into `downloadsDirectory`.
 @property (class, copy, nullable) void (^downloadHandler)(PCEFDownload *download);
@@ -102,6 +102,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (class, readonly) PCEFProfile *shared;
 /// A fresh in-memory profile for a private window. Nothing it stores reaches disk.
 + (PCEFProfile *)makePrivate;
+/// A persistent profile beside the default one, with its own cookies, logins, history and extensions,
+/// in `path`: a direct child of the root cache path. The same path gives the same object.
++ (PCEFProfile *)persistentProfileAtPath:(NSString *)path NS_SWIFT_NAME(persistent(path:));
+/// Runs `block` once the profile can make pages and take preferences (now, if it already can).
+- (void)whenReady:(void (^)(void))block;
 @property (readonly) BOOL isPrivate;
 /// The profile's folder on disk (nil for a private profile).
 @property (readonly, nullable) NSString *path;

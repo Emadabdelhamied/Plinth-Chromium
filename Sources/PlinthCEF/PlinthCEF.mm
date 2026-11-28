@@ -244,7 +244,7 @@ static NSArray<NSString *> *gUnpackedExtensions = @[];
 static NSString *gPasswordScript = nil;
 static NSString *gMediaScript;
 static BOOL gPasswordTestMode = NO;
-static void (^gStrayHandler)(NSString *) = nil;
+static void (^gStrayHandler)(NSString *, NSString *) = nil;
 static void (^gDownloadHandler)(PCEFDownload *) = nil;
 static NSString *gDownloadsDirectory = nil;
 static std::map<uint32_t, CefRefPtr<CefDownloadItemCallback>> gDownloadCallbacks;
@@ -254,6 +254,12 @@ static std::atomic<bool> gGlobalPrivacyControl{false};
 /// The renderer helper's switch for navigator.globalPrivacyControl (see PlinthChromiumHelper/main.mm).
 static const char *kGPCSwitch = "plinth-gpc";
 
+
+/// The folder of the profile a browser belongs to ("" for a private one).
+static NSString *ProfilePathOf(CefRefPtr<CefBrowser> browser) {
+    std::string path = browser->GetHost()->GetRequestContext()->GetCachePath().ToString();
+    return [NSString stringWithUTF8String:path.c_str()] ?: @"";
+}
 
 namespace {
 
@@ -274,7 +280,7 @@ public:
                 NSString *address = [NSString stringWithUTF8String:url.c_str()];
                 if (gStrayHandler && address.length && ![address hasPrefix:@"chrome://newtab"] &&
                     ![address isEqualToString:@"about:blank"]) {
-                    gStrayHandler(address);
+                    gStrayHandler(address, ProfilePathOf(b));
                 }
                 b->GetHost()->CloseBrowser(true);
             }, keep), 300);
@@ -303,7 +309,7 @@ public:
             if (isTabWindow && known && ![address hasPrefix:@"chrome://newtab"]) {
                 PLog(@"a tab Chromium opened becomes a Plinth page");
                 ns.alphaValue = 0;   // never flash Chrome's own tab strip
-                if (gStrayHandler) gStrayHandler(address);
+                if (gStrayHandler) gStrayHandler(address, ProfilePathOf(browser));
                 browser->GetHost()->CloseBrowser(true);
             } else {
                 FloatWindowOverPlinth(ns, NSMakeSize(ns.frame.size.width, ns.frame.size.height));
@@ -363,8 +369,8 @@ CefScopedLibraryLoader *gLoader = nullptr;
 @implementation PCEFRuntime
 
 + (NSArray<NSString *> *)unpackedExtensions { return gUnpackedExtensions; }
-+ (void (^)(NSString *))strayBrowserHandler { return gStrayHandler; }
-+ (void)setStrayBrowserHandler:(void (^)(NSString *))handler { gStrayHandler = [handler copy]; }
++ (void (^)(NSString *, NSString *))strayBrowserHandler { return gStrayHandler; }
++ (void)setStrayBrowserHandler:(void (^)(NSString *, NSString *))handler { gStrayHandler = [handler copy]; }
 + (void)log:(NSString *)message { PLog(message); }
 + (void (^)(PCEFDownload *))downloadHandler { return gDownloadHandler; }
 + (void)setDownloadHandler:(void (^)(PCEFDownload *))handler { gDownloadHandler = [handler copy]; }
@@ -440,6 +446,7 @@ CefScopedLibraryLoader *gLoader = nullptr;
 }
 @property (readwrite) BOOL isPrivate;
 @property (readwrite, nullable) NSString *path;
+- (void)_initialized:(CefRefPtr<CefRequestContext>)context;
 @end
 
 /// Profile preferences Plinth needs: Chromium's own download pop-up is off (Plinth shows downloads
@@ -520,7 +527,59 @@ private:
 
 }  // namespace
 
-@implementation PCEFProfile
+namespace {
+
+/// Tells a persistent profile when Chromium has made it. The profile lives as long as the app.
+class ProfileHandler : public CefRequestContextHandler {
+public:
+    explicit ProfileHandler(PCEFProfile *profile) : profile_(profile) {}
+    void OnRequestContextInitialized(CefRefPtr<CefRequestContext> context) override { [profile_ _initialized:context]; }
+
+private:
+    __weak PCEFProfile *profile_;
+    IMPLEMENT_REFCOUNTING(ProfileHandler);
+};
+
+} // namespace
+
+@implementation PCEFProfile {
+    BOOL _ready;
+    NSMutableArray<void (^)(void)> *_waiting;
+}
+
++ (PCEFProfile *)persistentProfileAtPath:(NSString *)path {
+    static NSMutableDictionary<NSString *, PCEFProfile *> *made;
+    if (!made) made = [NSMutableDictionary new];
+    PCEFProfile *profile = made[path];
+    if (profile) return profile;
+    profile = [PCEFProfile new];
+    profile.path = path;
+    made[path] = profile;
+    CefRequestContextSettings settings;
+    settings.persist_session_cookies = true;
+    CefString(&settings.cache_path) = CefFromNSString(path);
+    CefRefPtr<CefRequestContext> context = CefRequestContext::CreateContext(settings, new ProfileHandler(profile));
+    if (!profile->_context) profile->_context = context;
+    return profile;
+}
+
+- (void)_initialized:(CefRefPtr<CefRequestContext>)context {
+    if (_ready) return;
+    _context = context;
+    _ready = YES;
+    ApplyPlinthPreferences(_context);
+    PLog([NSString stringWithFormat:@"profile ready: %@", self.path.lastPathComponent]);
+    NSArray<void (^)(void)> *blocks = [_waiting copy];
+    _waiting = nil;
+    // Out of Chromium's callback first: a block may make a browser.
+    for (void (^block)(void) in blocks) dispatch_async(dispatch_get_main_queue(), block);
+}
+
+- (void)whenReady:(void (^)(void))block {
+    if (_ready) { block(); return; }
+    if (!_waiting) _waiting = [NSMutableArray new];
+    [_waiting addObject:[block copy]];
+}
 
 - (void)storeCookies:(NSArray<PCEFCookie *> *)cookies completion:(void (^)(NSInteger stored))completion {
     CefRefPtr<CefCookieManager> manager = _context->GetCookieManager(nullptr);
@@ -569,6 +628,7 @@ private:
         shared->_context = CefRequestContext::GetGlobalContext();
         ApplyPlinthPreferences(shared->_context);
         shared.path = NSStringFromCef(shared->_context->GetCachePath());
+        shared->_ready = YES;
     }
     return shared;
 }
@@ -579,6 +639,7 @@ private:
     profile->_context = CefRequestContext::CreateContext(settings, nullptr);
     ApplyPlinthPreferences(profile->_context);
     profile.isPrivate = YES;
+    profile->_ready = YES;
     return profile;
 }
 
@@ -997,21 +1058,31 @@ static int gNextEvaluationID = 1;
         _delegate = delegate;
         _address = [url copy];
         _title = @"";
-        _client = new BrowserClient(self);
-        CefBrowserSettings settings;
-        // The renderer helper reads the password and media scripts from here (OnBrowserCreated's extra_info).
-        CefRefPtr<CefDictionaryValue> extra = nullptr;
-        if (gPasswordScript.length || gMediaScript.length) extra = CefDictionaryValue::Create();
-        if (gPasswordScript.length) {
-            extra->SetString("plinth.passwords", CefFromNSString(gPasswordScript));
-            extra->SetBool("plinth.passwords.test", gPasswordTestMode);
-        }
-        if (gMediaScript.length) extra->SetString("plinth.media", CefFromNSString(gMediaScript));
-        _browserView = CefBrowserView::CreateBrowserView(_client, CefFromNSString(url), settings, extra,
-                                                         profile->_context, new BrowserViewDelegate(self));
-        CefWindow::CreateTopLevelWindow(new HostWindowDelegate(self, _browserView));
+        // A profile Chromium is still making can't hold a page yet; the page is made when it can.
+        __weak PCEFBrowser *weakSelf = self;
+        [profile whenReady:^{ [weakSelf _makeView]; }];
     }
     return self;
+}
+
+- (void)_makeView {
+    if (_closed || _browserView) return;
+    _client = new BrowserClient(self);
+    CefBrowserSettings settings;
+    // The renderer helper reads the password and media scripts from here (OnBrowserCreated's extra_info).
+    CefRefPtr<CefDictionaryValue> extra = nullptr;
+    if (gPasswordScript.length || gMediaScript.length) extra = CefDictionaryValue::Create();
+    if (gPasswordScript.length) {
+        extra->SetString("plinth.passwords", CefFromNSString(gPasswordScript));
+        extra->SetBool("plinth.passwords.test", gPasswordTestMode);
+    }
+    if (gMediaScript.length) extra->SetString("plinth.media", CefFromNSString(gMediaScript));
+    // `address` is what was asked for last, which may have changed while the profile was being made.
+    NSString *url = _pendingURL ?: _address;
+    _pendingURL = nil;
+    _browserView = CefBrowserView::CreateBrowserView(_client, CefFromNSString(url), settings, extra,
+                                                     _profile->_context, new BrowserViewDelegate(self));
+    CefWindow::CreateTopLevelWindow(new HostWindowDelegate(self, _browserView));
 }
 
 - (void)_hostCreated:(CefRefPtr<CefWindow>)window {
