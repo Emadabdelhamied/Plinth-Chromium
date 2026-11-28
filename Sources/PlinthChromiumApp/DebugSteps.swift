@@ -23,6 +23,8 @@ import PlinthSidebar
 /// peekclose · peekfocuspage · key <key> · peekclickout · shiftclick <css>
 ///
 /// The level-up card (LevelUp/DebugLevelUpSteps.swift): levelup [n] [from m] [still] · levelup state|dismiss|live|…
+/// Group suggestions (DebugGroupSteps.swift): groupuse <rounds> · groupoffer · groupstate · groupnotnow ·
+/// groupnever · groupson
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -251,7 +253,7 @@ enum DebugSteps {
         case "quit":
             NSApp.terminate(nil)
         default:
-            if await !runFeature(command, arg, app) { log("unknown step \(command)") }
+            if await !runFeature(command, arg, app), !runGroups(command, arg, app) { log("unknown step \(command)") }
         }
         log("done \(command) \(arg)")
     }

@@ -199,6 +199,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
             _ = app.store.window(windowID)
             _ = app.store.pins
             _ = app.store.groups
+            // The dock's row for a suggestion takes height from the page.
+            _ = app.visibleGroupSuggestion(for: windowID)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }

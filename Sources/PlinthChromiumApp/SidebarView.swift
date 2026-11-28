@@ -47,7 +47,8 @@ struct SidebarHost: View {
                 AnyView(SidebarGroupSuggestion(suggestion: suggestion, palette: palette, accent: app.accent(scheme),
                                                icon: { favicons.image(for: $0) },
                                                onGroup: { app.store.showGroup(app.store.acceptSuggestion(suggestion), in: windowID) },
-                                               onNotNow: { app.notNow(suggestion) }))
+                                               onNotNow: { app.notNow(suggestion) },
+                                               onNeverSuggest: { app.stopSuggestingGroups(declining: suggestion) }))
             },
             focusedGroup: state?.focusedGroup,
             shelfCount: controller.isPrivate ? 0 : app.store.shelf.count,
@@ -962,6 +963,7 @@ struct SidebarGroupSuggestion: View {
     let icon: (SiteKey) -> NSImage?
     let onGroup: () -> Void
     let onNotNow: () -> Void
+    var onNeverSuggest: (() -> Void)? = nil
 
     static func question(_ names: [String]) -> String {
         let joined: String
@@ -993,6 +995,10 @@ struct SidebarGroupSuggestion: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let onNeverSuggest {
+                    GroupSuggestionMenu(color: palette.secondary, onNotNow: onNotNow, onNeverSuggest: onNeverSuggest)
+                        .padding(.top, -3).padding(.trailing, -3)
+                }
             }
             HStack(spacing: 6) {
                 Spacer(minLength: 0)
@@ -1014,5 +1020,6 @@ struct SidebarGroupSuggestion: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.raised))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
+        .groupSuggestionContextMenu(onNotNow: onNotNow, onNeverSuggest: onNeverSuggest)
     }
 }

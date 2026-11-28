@@ -44,6 +44,11 @@ struct StartupSettingsView: View {
                                        options: FadeBehavior.allCases.map { ($0, $0.displayName) },
                                        selection: settings.binding(\.fadeBehavior))
                 }
+                SettingsDivider()
+                SettingsToggleRow(title: "Suggest groups",
+                                  caption: "Now and then, offers to group sites you often move between.",
+                                  isOn: Binding(get: { prefs.value.suggestGroups },
+                                                set: { on in prefs.update { $0.suggestGroups = on } }))
             }
 
             SettingsCard(heading: "New pages") {
