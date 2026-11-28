@@ -5,6 +5,7 @@
 #include <atomic>
 #include <crt_externs.h>
 #include <map>
+#include <vector>
 #include <set>
 #include <string>
 
@@ -148,10 +149,14 @@ static bool gQuitWhenClosed = false;
 /// Ends the run loop. CefQuitMessageLoop alone does not always return from CefRunMessageLoop with the
 /// Chrome bootstrap (Chromium may still hold keep-alives), so AppKit's loop is stopped as a fallback.
 static bool gForcedStop = false;
+/// The persistent profiles besides the default one, for flushing their cookies. Never freed: releasing
+/// CEF objects from a static destructor would run after Chromium has gone.
+static std::vector<CefRefPtr<CefRequestContext>> *gProfileContexts = new std::vector<CefRefPtr<CefRequestContext>>();
 
 static void QuitLoop() {
     // Write cookies to disk now, in case the loop has to be forced to stop below.
     CefCookieManager::GetGlobalManager(nullptr)->FlushStore(nullptr);
+    for (auto &context : *gProfileContexts) context->GetCookieManager(nullptr)->FlushStore(nullptr);
     CefQuitMessageLoop();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         PLog(@"run loop still going; stopping AppKit's loop");
@@ -425,6 +430,7 @@ CefScopedLibraryLoader *gLoader = nullptr;
 
 + (void)shutdown {
     PLog(@"shutting down");
+    gProfileContexts->clear();
     CefShutdown();
     PLog(@"shut down");
     delete gLoader;
@@ -568,6 +574,7 @@ private:
     _context = context;
     _ready = YES;
     ApplyPlinthPreferences(_context);
+    gProfileContexts->push_back(_context);
     PLog([NSString stringWithFormat:@"profile ready: %@", self.path.lastPathComponent]);
     NSArray<void (^)(void)> *blocks = [_waiting copy];
     _waiting = nil;

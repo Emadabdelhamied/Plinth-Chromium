@@ -63,7 +63,7 @@ struct SpaceTint: Equatable {
 
     init(_ space: Space?, scheme: ColorScheme) {
         colours = (space?.colours ?? []).compactMap(SpaceStyle.color)
-        opacity = colours.isEmpty ? 0 : (scheme == .dark ? 0.20 : 0.22)
+        opacity = colours.isEmpty ? 0 : (scheme == .dark ? 0.20 : 0.17)
     }
 
     var isEmpty: Bool { colours.isEmpty }
