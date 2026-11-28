@@ -443,7 +443,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
             switch result.target {
             case .openPage(let page, let otherWindow):
                 store.select(page, in: otherWindow)
-                app.controller(for: otherWindow)?.window.makeKeyAndOrderFront(nil)
+                if otherWindow != windowID { bringForward(otherWindow) }
             case .pin(let pin):
                 if isPrivate, let url = store.url(of: result.target) {
                     open(url, newPage: true, replacing: selected)

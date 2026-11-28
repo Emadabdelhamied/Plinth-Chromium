@@ -340,6 +340,8 @@ struct PanelLayer: View {
                     searchSuggestions: { query in
                         await app.searchSuggestions(for: query, isPrivate: controller.isPrivate)
                     },
+                    // "Switch to tab", "Go to pinned tab" and "Restore tab" for tabs that already exist.
+                    tabActions: { app.store.commandHead(for: $0, results: $1, in: controller.windowID) },
                     icon: { app.pool.favicons.image(for: $0) },
                     onSubmit: { controller.submit($0) },
                     onDismiss: { controller.dismissPanel() }
