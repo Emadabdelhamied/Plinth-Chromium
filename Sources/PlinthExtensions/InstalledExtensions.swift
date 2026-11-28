@@ -1,10 +1,12 @@
 import Foundation
 
-/// A Chrome extension installed in a Chromium profile, as Plinth shows it in its own extensions menu.
+/// A Chrome extension installed in a Chromium profile, as Plinth shows it in its toolbar, its extensions
+/// menu and Settings.
 ///
-/// Chromium's own toolbar is hidden in Plinth, so the shell reads what is installed straight from the
-/// profile folder: the `extensions.settings` dictionary in `Secure Preferences` / `Preferences`,
-/// and each extension's `manifest.json`.
+/// Chromium's own toolbar is hidden in Plinth. At launch the shell reads what is installed straight from
+/// the profile folder (the `extensions.settings` dictionary in `Secure Preferences` / `Preferences`, and
+/// each extension's `manifest.json`); once Chromium is running, its own list replaces that
+/// (see `ExtensionCatalog`).
 public struct InstalledExtension: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -16,15 +18,56 @@ public struct InstalledExtension: Identifiable, Equatable, Sendable {
     public var iconFile: URL?
     /// The extension's folder on disk.
     public var directory: URL
+    /// The manifest declares a toolbar action, so a click means something.
+    public var hasAction = true
+    /// The action's own tooltip, before the extension changes it.
+    public var actionTitle = ""
+    /// The options page, e.g. chrome-extension://<id>/options.html.
+    public var optionsURL: URL?
+    public var summary = ""
+    /// False for extensions a policy installed: they can't be turned off or removed.
+    public var canModify = true
+    /// What Chromium says the extension may do, in its own words.
+    public var permissions: [String] = []
+    public var webStoreURL: URL?
+    /// Loaded from a folder (developer mode), not installed from a store.
+    public var isUnpacked = false
+
+    public init(id: String, name: String, version: String, isEnabled: Bool, popupPath: String? = nil,
+                iconFile: URL? = nil, directory: URL) {
+        self.id = id
+        self.name = name
+        self.version = version
+        self.isEnabled = isEnabled
+        self.popupPath = popupPath
+        self.iconFile = iconFile
+        self.directory = directory
+    }
 
     /// The popup's address, e.g. chrome-extension://<id>/popup.html.
-    public var popupURL: URL? {
-        guard let popupPath, !popupPath.isEmpty else { return nil }
-        let trimmed = popupPath.hasPrefix("/") ? String(popupPath.dropFirst()) : popupPath
+    public var popupURL: URL? { Self.address(popupPath, in: id) }
+
+    /// A file of the extension's as an address.
+    static func address(_ path: String?, in id: String) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        let trimmed = path.hasPrefix("/") ? String(path.dropFirst()) : path
         return URL(string: "chrome-extension://\(id)/\(trimmed)")
     }
 
-    public var optionsURL: URL? { nil }
+    /// Chromium's extension ids: 32 letters from a to p.
+    public static func isID(_ text: String) -> Bool {
+        text.utf8.count == 32 && text.utf8.allSatisfy { $0 >= UInt8(ascii: "a") && $0 <= UInt8(ascii: "p") }
+    }
+
+    /// Fills in what the manifest says: the popup, icon, action and options page.
+    mutating func apply(_ manifest: Manifest) {
+        popupPath = manifest.popup
+        iconFile = manifest.icon(in: directory)
+        hasAction = manifest.hasAction
+        actionTitle = manifest.actionTitle
+        summary = manifest.summary
+        optionsURL = Self.address(manifest.optionsPage, in: id)
+    }
 }
 
 public enum InstalledExtensions {
@@ -53,10 +96,11 @@ public enum InstalledExtensions {
                 ? URL(fileURLWithPath: rawPath, isDirectory: true)
                 : profile.appendingPathComponent("Extensions", isDirectory: true).appendingPathComponent(rawPath, isDirectory: true)
             guard let manifest = Manifest.load(from: directory) else { continue }
-            let enabled = isEnabled(entry)
-            found.append(InstalledExtension(id: id, name: manifest.name, version: manifest.version, isEnabled: enabled,
-                                            popupPath: manifest.popup, iconFile: manifest.icon(in: directory),
-                                            directory: directory))
+            var item = InstalledExtension(id: id, name: manifest.name, version: manifest.version,
+                                          isEnabled: isEnabled(entry), directory: directory)
+            item.apply(manifest)
+            item.isUnpacked = rawPath.hasPrefix("/")
+            found.append(item)
         }
         return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -78,6 +122,10 @@ struct Manifest: Equatable {
     var popup: String?
     /// Icon paths keyed by size in pixels.
     var icons: [Int: String]
+    var hasAction = false
+    var actionTitle = ""
+    var optionsPage: String?
+    var summary = ""
 
     static func load(from directory: URL) -> Manifest? {
         guard let data = try? Data(contentsOf: directory.appendingPathComponent("manifest.json")),
@@ -93,6 +141,8 @@ struct Manifest: Equatable {
         var icons: [Int: String] = Self.iconMap(json["icons"])
         for key in ["action", "browser_action", "page_action"] {
             guard let action = json[key] as? [String: Any] else { continue }
+            hasAction = true
+            actionTitle = Self.localize(action["default_title"] as? String ?? "", messages)
             if popup == nil, let p = action["default_popup"] as? String, !p.isEmpty { popup = p }
             // A toolbar icon is what the button should show; it wins over the store icon.
             let actionIcons = Self.iconMap(action["default_icon"])
@@ -101,6 +151,9 @@ struct Manifest: Equatable {
         }
         self.popup = popup
         self.icons = icons
+        let options = (json["options_ui"] as? [String: Any])?["page"] as? String ?? json["options_page"] as? String
+        optionsPage = options.flatMap { $0.isEmpty ? nil : $0 }
+        summary = Self.localize(json["description"] as? String ?? "", messages)
     }
 
     /// The icon closest to 32 px, preferring larger over smaller.
