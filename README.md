@@ -63,12 +63,17 @@ Press ⌘J to ask a question about this page, all of a site's pages, or both sid
 
 Sites you stop using are put away on the shelf, with a snapshot of each page, so the bar stays short. Search the shelf, bring a site back, or clear it (and undo that for a few seconds).
 
+### Spaces and profiles
+
+Keep Home, Work and Uni apart. Each space has its own pins, pages, shelf, name, icon and colour, and can have its own profile, with separate cookies, sign-ins, history, saved passwords and extensions. Switch with ⌃1–⌃9, ⌥⌘← and ⌥⌘→, or a two-finger swipe over the sidebar or dock. Drag a page onto a space to move it, and choose which websites and apps open in which space.
+
 ### And more
 
 - **Chrome extensions** run as they do in Chrome, with their buttons in Plinth's toolbar.
 - **Pins and pin folders**: drag pins together to make a folder, shown as an icon or as a list.
-- **Groups**: Plinth notices sites you use together and offers to group them.
-- **Import** bookmarks, history and passwords from Safari, Chrome, Firefox and other browsers on the Mac.
+- **Switch to tab** from the command bar: open, pinned and shelved pages come up first.
+- **Groups**: Plinth notices sites you move between on several days and, now and then, offers to group them.
+- **Import** bookmarks, history and passwords from Safari, Chrome, Firefox and other browsers on the Mac, and Arc's spaces, pins and folders.
 - **Privacy settings**: always use HTTPS, block third-party cookies, and send Global Privacy Control.
 - **Peek** (⇧-click a link), a mini window for links from other apps, Points & Levels, and a welcome guide.
 

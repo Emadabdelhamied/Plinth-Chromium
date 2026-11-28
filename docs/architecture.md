@@ -70,6 +70,11 @@ format); Chromium's profile is in `…/Chromium`. Chromium's own `Sessions` fold
 so it never reopens its windows behind Plinth's. Private windows get an in-memory CEF request context
 each, dropped when the window closes.
 
+Spaces ([spaces.md](spaces.md)) add more profiles: each is a CEF request context with its own folder,
+`Chromium/Profile-<id>`, beside `Default`. Chromium makes a new profile asynchronously, so a page asked
+for before then is made once it's ready. Every profile's cookies are flushed on quit, and a deleted
+profile's folder goes at the next launch.
+
 ## Bookmarks, history, import, passwords and iCloud
 
 Bookmarks (`BookmarkStore`, ⌘D card, ⌥⌘B panel, command-bar results) and the history panel (⌘Y) are the
