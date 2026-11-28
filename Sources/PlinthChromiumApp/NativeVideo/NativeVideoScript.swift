@@ -18,41 +18,76 @@ enum NativeVideoScript {
   } catch (e) {}
   post({ type: 'reset' });
 
-  // Files the page's own API responses list for its videos (X lists every variant), by media id.
+  // Files the page's own API responses list for its videos (X lists every variant), by media id and by
+  // poster image. Ad and website cards keep theirs in a JSON string inside the card ("unified_card").
   var files = new Map();
   var ID = /\/(?:ext_tw_video|amplify_video|ext_tw_video_thumb|amplify_video_thumb)\/(\d+)\//;
   function mediaId(u) { var m = ID.exec(u || ''); return m ? m[1] : null; }
+  // A poster's address without its size and format, so the API's and the page's spellings match.
+  function posterKey(u) {
+    var m = /^https?:\/\/([^?#]+?)(?:\.(?:jpe?g|png|webp))?(?:[?#].*)?$/i.exec(u || '');
+    return m ? m[1] : null;
+  }
   function remember(variants, poster) {
-    var best = null;
+    var best = null, stream = null;
     for (var i = 0; i < variants.length; i++) {
       var v = variants[i];
       if (!v || typeof v.url !== 'string') continue;
       var type = String(v.content_type || v.contentType || '');
+      if (type.indexOf('mpegurl') >= 0 || /\.m3u8(\?|$)/.test(v.url)) { stream = stream || v.url; continue; }
       if (type.indexOf('mp4') < 0 && !/\.mp4(\?|$)/.test(v.url)) continue;
       var rate = v.bitrate || v.bit_rate || 0;
       if (!best || rate > best.rate) best = { url: v.url, rate: rate };
     }
-    if (!best) return;
-    var id = mediaId(best.url) || mediaId(poster);
-    if (id) files.set(id, best.url);
+    // macOS plays the HLS stream too, when there's no plain file.
+    var url = best ? best.url : stream;
+    if (!url) return;
+    var id = mediaId(url) || mediaId(poster);
+    if (id) files.set(id, url);
+    var key = posterKey(poster);
+    if (key) files.set(key, url);
   }
   function walk(o, depth) {
-    if (!o || typeof o !== 'object' || depth > 48) return;
+    if (depth > 64) return;
+    if (typeof o === 'string') {
+      if (o.length > 16 && o.charAt(0) === '{' && o.indexOf('video_info') >= 0) {
+        try { walk(JSON.parse(o), depth + 1); } catch (e) {}
+      }
+      return;
+    }
+    if (!o || typeof o !== 'object') return;
     if (Array.isArray(o)) { for (var i = 0; i < o.length; i++) walk(o[i], depth + 1); return; }
-    if (o.video_info && Array.isArray(o.video_info.variants)) remember(o.video_info.variants, o.media_url_https);
+    if (o.video_info && Array.isArray(o.video_info.variants)) {
+      remember(o.video_info.variants, o.media_url_https || o.media_url);
+    }
     for (var k in o) {
-      if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
-      var v = o[k];
-      if (v && typeof v === 'object') walk(v, depth + 1);
+      if (Object.prototype.hasOwnProperty.call(o, k)) walk(o[k], depth + 1);
     }
   }
   function scan(text) {
     if (typeof text !== 'string' || text.indexOf('video_info') < 0) return;
     try { walk(JSON.parse(text), 0); } catch (e) {}
   }
+  // The HLS playlists the site's own player asks for (macOS plays HLS): a second way to find a video's
+  // file, since some pages arrive with their data built in rather than from an API call.
+  var streams = [];
+  function requested(u) {
+    u = String(u || '');
+    if (!/^https?:\/\/[^?]+\.m3u8(\?|$)/i.test(u) || /\/pl\/(?:avc1|mp4a|hevc)\//i.test(u)) return;
+    var id = mediaId(u);
+    if (id && !files.has(id)) files.set(id, u);
+    for (var i = 0; i < streams.length; i++) if (streams[i].url === u) return;
+    streams.push({ url: u, id: id, claimed: false });
+  }
+  var originalOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    try { requested(url); } catch (e) {}
+    return originalOpen.apply(this, arguments);
+  };
   var originalFetch = window.fetch;
   if (originalFetch) {
-    window.fetch = function () {
+    window.fetch = function (input) {
+      try { requested(typeof input === 'string' ? input : input && input.url); } catch (e) {}
       var result = originalFetch.apply(this, arguments);
       result.then(function (r) {
         try {
@@ -73,17 +108,53 @@ enum NativeVideoScript {
     return originalSend.apply(this, arguments);
   };
 
+  // The video's still image: its poster, or the thumbnail the site lays over it.
+  var THUMB = /pbs\.twimg\.com\/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//;
+  function postersFor(v) {
+    var out = [];
+    if (v.poster) out.push(v.poster);
+    var e = v.parentElement;
+    for (var i = 0; i < 6 && e && e !== document.body; i++, e = e.parentElement) {
+      var imgs = e.getElementsByTagName('img');
+      for (var j = 0; j < imgs.length && j < 8; j++) if (THUMB.test(imgs[j].src)) out.push(imgs[j].src);
+      if (out.length) break;
+    }
+    return out;
+  }
+  function claim(url) {
+    for (var i = 0; i < streams.length; i++) if (streams[i].url === url) streams[i].claimed = true;
+    return url;
+  }
+  function lookUp(v, guess) {
+    var posters = postersFor(v);
+    for (var i = 0; i < posters.length; i++) {
+      var id = mediaId(posters[i]);
+      if (id && files.has(id)) return claim(files.get(id));
+      var key = posterKey(posters[i]);
+      if (key && files.has(key)) return claim(files.get(key));
+    }
+    // No way to match it up: only when exactly one playlist is unaccounted for is it surely this video's.
+    var open = streams.filter(function (s) { return !s.claimed; });
+    return guess && open.length === 1 ? claim(open[0].url) : null;
+  }
   // The file macOS should play for a video this engine can't, or null.
   function fileFor(v) {
     var src = v.currentSrc || v.src || '';
     if (!src) { var s = v.querySelector('source[src]'); if (s) src = s.src; }
-    if (/^blob:/i.test(src)) {
-      var id = mediaId(v.poster);
-      return id && files.has(id) ? files.get(id) : null;
+    // A stream the page feeds in itself (Media Source), or none because the page gave up on the format.
+    if (!src || /^blob:/i.test(src)) {
+      var known = tracked.get(v);
+      if (known && known.src === src) return known.url;
+      // Only a stream the page fed in (Media Source) is surely a failed playlist; no source may be one still loading.
+      return files.size || streams.length ? lookUp(v, !!src) : null;
     }
     if (!/^https?:/i.test(src)) return null;
     var failed = (v.error && v.error.code === 4) || v.networkState === 3;
-    return failed ? src : null;
+    if (!failed) return null;
+    // Its playlist is accounted for: it plays this file instead.
+    var own = mediaId(src);
+    for (var i = 0; i < streams.length; i++) if (own && streams[i].id === own) streams[i].claimed = true;
+    return src;
   }
   // The rounded corners of the box the video sits in.
   function radiusFor(v) {
@@ -112,6 +183,7 @@ enum NativeVideoScript {
         t = { id: nextId++, url: url, last: '' };
         tracked.set(v, t);
       }
+      t.src = v.currentSrc || v.src || '';
       var r = v.getBoundingClientRect();
       var cs = getComputedStyle(v);
       var hidden = cs.visibility === 'hidden' || cs.display === 'none' || document.visibilityState !== 'visible';

@@ -115,11 +115,13 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
 - **No H.264 or AAC in the engine.** CEF's published builds leave out the patent-licensed codecs, so
   `<video>`, Media Source and WebCodecs all refuse them. Plinth hands those videos to macOS: the media script
   (NativeVideo/NativeVideoScript.swift, run by the renderer helper in the main frame) reports each video that
-  fails with "format not supported", with its file (or, on X, the MP4 its API lists) and its place on screen,
-  every frame while it moves. NativeVideoController draws it with AVFoundation in a borderless child window of
+  fails with "format not supported", with its file and its place on screen, every frame while it moves. For a
+  video the page streams in itself (Media Source), the file comes from the page's API responses (X lists every
+  variant, including inside the JSON string of ad and website cards), matched by media id or poster image, or
+  else from the HLS playlist the site's player asked for, which macOS plays too. NativeVideoController draws it with AVFoundation in a borderless child window of
   the page's window, cut to the visible part with the page's rounded corners, with macOS's floating controls;
-  it autoplays muted where the site does (X), pauses off screen and hands scrolling back to the page. Streams
-  with no plain file (some live replays) still don't play. Compiling CEF with `proprietary_codecs` would make
+  it autoplays muted where the site does (X), pauses off screen and hands scrolling back to the page. A
+  streamed video with no match and more than one unclaimed playlist still doesn't play. Compiling CEF with `proprietary_codecs` would make
   all of this unnecessary.
 - Not ported yet from the Mac app: content blocking (use an extension for now) and drag-and-drop
   between windows.
