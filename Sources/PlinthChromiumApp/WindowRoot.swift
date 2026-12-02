@@ -107,6 +107,11 @@ struct WindowRoot: View {
                         SidebarHost(app: app, controller: controller, chrome: chrome, collapsed: g.sidebarCollapsed)
                             .frame(width: g.sidebarColumnWidth, height: size.height, alignment: .topLeading)
                             .clipped()
+                        if let strip = g.addressStripFrame(in: size).map(flip) {
+                            AddressStrip(app: app, controller: controller, palette: palette)
+                                .frame(width: strip.width, height: strip.height)
+                                .offset(x: strip.minX, y: strip.minY)
+                        }
                     }
                     // The sidebar shows loading on its Now card; the dock layout shows it along the page's top.
                     if g.layout == .dock {
@@ -610,6 +615,30 @@ struct SplitDivider: View {
                     .onEnded { _ in controller.endSplitDividerDrag() }
             )
             .onTapGesture(count: 2) { controller.resetSplitDivider() }
+        }
+    }
+}
+
+/// The address above the page, when Settings puts it there instead of in the sidebar: the same field,
+/// for the window's selected page, opening the command bar to edit (as ⌘L does).
+struct AddressStrip: View {
+    let app: ChromiumApp
+    let controller: BrowserWindowController
+    let palette: ShellPalette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let selected = app.store.window(controller.windowID)?.selectedPageID
+        let page = selected.flatMap { app.store.page($0) }
+        let favicons = app.pool.favicons
+        let _ = favicons.images.count   // redraw when an icon arrives
+        let _ = app.loadingTick
+        let key = page.map { app.identity.key(for: $0.url) }
+        AddressField(current: page.map { SidebarView.Current(name: $0.name, url: $0.url, key: app.identity.key(for: $0.url)) },
+                     colour: key.map { favicons.tint(for: $0) } ?? app.spaceAccent(in: controller.windowID, scheme),
+                     icon: key.flatMap { favicons.image(for: $0) }, palette: palette,
+                     progress: selected.flatMap { app.pool.progress[$0] }) {
+            app.handle(.openCommandBar, in: controller.windowID)
         }
     }
 }

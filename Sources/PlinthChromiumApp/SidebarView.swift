@@ -94,7 +94,10 @@ struct SidebarHost: View {
             },
             otherSpaces: spaces.filter { $0.id != space?.id }.map { BarSpaceTarget(id: $0.id, name: $0.name) },
             sharedPins: spaces.count < 2 ? nil : Set(app.store.pins(in: windowID).filter(\.isShared).map(\.id)),
-            pinnedExtensions: AnyView(PinnedExtensions(app: app, controller: controller, palette: palette, rail: collapsed))
+            pinnedExtensions: AnyView(PinnedExtensions(app: app, controller: controller, palette: palette, rail: collapsed)),
+            // With the address above the page (Settings → Startup & Pages), the sidebar leaves it out.
+            showsAddress: !app.prefs.value.addressOnTop,
+            onClosePin: { app.closePinTab($0) }
         )
         // The rail opens the full sidebar over the page while the pointer rests on it.
         .onHover { inside in
@@ -160,6 +163,10 @@ struct SidebarView: View {
     var sharedPins: Set<SiteID>? = nil
     /// The pinned extension buttons (in the rail, with the puzzle piece under them).
     var pinnedExtensions: AnyView? = nil
+    /// The address field at the top; off when it sits above the page instead (`AddressStrip`).
+    var showsAddress = true
+    /// A pin's "Close Tab": unloads its page, which opens at the pin's home page next time.
+    var onClosePin: ((SiteID) -> Void)? = nil
 
     @State private var openFolder: UUID?
     @State private var closedListFolders: Set<UUID> = []
@@ -186,7 +193,7 @@ struct SidebarView: View {
     private var full: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            addressField.padding(.horizontal, 10).padding(.top, 4)
+            if showsAddress { addressField.padding(.horizontal, 10).padding(.top, 4) }
             pinnedExtensions
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -279,58 +286,10 @@ struct SidebarView: View {
 
     // MARK: Address
 
-    /// The address at eye level: the site's icon and colour, its host and path, and ⌘L. Clicking it edits.
+    /// The address at eye level (see `AddressField`). Clicking it edits.
     private var addressField: some View {
-        let colour = current.map { tint($0.key) } ?? accent
-        let isHovered = hovered == "address"
-        return Button { onAction(.openCommandBar) } label: {
-            HStack(spacing: 9) {
-                Group {
-                    if let current {
-                        SiteIconView(key: current.key, name: current.url.host ?? "", image: icon(current.key), size: 14)
-                    } else {
-                        Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.secondary)
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(colour.opacity(current == nil ? 0 : 0.2)))
-                if let current {
-                    let (host, path) = Self.addressParts(current.url)
-                    (Text(host).foregroundStyle(palette.primary)
-                        + Text(isHovered ? path : "").foregroundStyle(palette.tertiary))
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1).truncationMode(.tail)
-                } else {
-                    Text("Search or enter address").font(.system(size: 13)).foregroundStyle(palette.tertiary)
-                }
-                Spacer(minLength: 4)
-                Text("⌘L").font(.system(size: 10.5, weight: .medium, design: .rounded)).foregroundStyle(palette.tertiary)
-            }
-            .padding(.leading, 6).padding(.trailing, 10)
-            .frame(height: 38)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(palette.raised.opacity(isHovered ? 1 : 0.75))
-            )
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isHovered ? colour.opacity(0.55) : palette.hairline, lineWidth: 1))
-            // Loading runs along the field's foot, in the site's colour.
-            .overlay(alignment: .bottomLeading) {
-                if let progress {
-                    GeometryReader { g in
-                        Capsule().fill(Brand.skyAcross).frame(width: max(10, (g.size.width - 20) * progress), height: 2)
-                            .offset(x: 10, y: g.size.height - 2.5)
-                            .animation(.easeOut(duration: 0.2), value: progress)
-                    }
-                    .transition(.opacity)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle(scale: 0.985))
-        .onHover { hovered = $0 ? "address" : (hovered == "address" ? nil : hovered) }
-        .help(current?.url.absoluteString ?? "Search or enter address (⌘L)")
-        .animation(.easeInOut(duration: 0.2), value: current)
+        AddressField(current: current, colour: current.map { tint($0.key) } ?? accent,
+                     icon: current.flatMap { icon($0.key) }, palette: palette, progress: progress) { onAction(.openCommandBar) }
     }
 
     /// "apple.com" and "/macos/" for an address; www. is dropped.
@@ -414,6 +373,7 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func pinMenu(_ pin: SidebarModel.Pin) -> some View {
+        if let onClosePin { Button("Close Tab") { onClosePin(pin.id) } }
         Button("Go Back to Home Page") { onAction(.resetPin(pin.id)) }
         Divider()
         let folders = model.pins.compactMap { slot -> SidebarModel.Folder? in
@@ -1081,4 +1041,70 @@ struct SidebarGroupSuggestion: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
         .groupSuggestionContextMenu(onNotNow: onNotNow, onNeverSuggest: onNeverSuggest)
     }
+}
+
+/// The address: the site's icon and colour, its host (and its path while hovered), and ⌘L, with loading
+/// along its foot. The sidebar shows it at the top; with the address above the page, `AddressStrip` does.
+struct AddressField: View {
+    let current: SidebarView.Current?
+    let colour: Color
+    let icon: NSImage?
+    let palette: ShellPalette
+    let progress: Double?
+    let onOpen: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 9) {
+                Group {
+                    if let current {
+                        SiteIconView(key: current.key, name: current.url.host ?? "", image: icon, size: 14)
+                    } else {
+                        Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.secondary)
+                    }
+                }
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(colour.opacity(current == nil ? 0 : 0.2)))
+                if let current {
+                    let (host, path) = SidebarView.addressParts(current.url)
+                    (Text(host).foregroundStyle(palette.primary)
+                        + Text(isHovered ? path : "").foregroundStyle(palette.tertiary))
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1).truncationMode(.tail)
+                } else {
+                    Text("Search or enter address").font(.system(size: 13)).foregroundStyle(palette.tertiary)
+                }
+                Spacer(minLength: 4)
+                Text("⌘L").font(.system(size: 10.5, weight: .medium, design: .rounded)).foregroundStyle(palette.tertiary)
+            }
+            .padding(.leading, 6).padding(.trailing, 10)
+            .frame(height: AddressField.height)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(palette.raised.opacity(isHovered ? 1 : 0.75))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isHovered ? colour.opacity(0.55) : palette.hairline, lineWidth: 1))
+            // Loading runs along the field's foot, in the site's colour.
+            .overlay(alignment: .bottomLeading) {
+                if let progress {
+                    GeometryReader { g in
+                        Capsule().fill(Brand.skyAcross).frame(width: max(10, (g.size.width - 20) * progress), height: 2)
+                            .offset(x: 10, y: g.size.height - 2.5)
+                            .animation(.easeOut(duration: 0.2), value: progress)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(scale: 0.985))
+        .onHover { isHovered = $0 }
+        .help(current?.url.absoluteString ?? "Search or enter address (⌘L)")
+        .animation(.easeInOut(duration: 0.2), value: current)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+
+    static let height: CGFloat = 38
 }

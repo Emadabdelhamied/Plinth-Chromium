@@ -162,6 +162,9 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     func isTitleArea(_ point: NSPoint) -> Bool {
         let height = window.contentView?.bounds.height ?? window.frame.height
         guard point.y > height - 38 else { return false }
+        // The address strip above the page is a field to click, not title bar.
+        if let strip = geometry.addressStripFrame(in: window.contentView?.bounds.size ?? window.frame.size),
+           strip.contains(point) { return false }
         switch geometry.layout {
         case .dock:
             // The extension buttons sit at the top right, the space switcher beside the traffic lights.
@@ -186,7 +189,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     var geometry: ContentGeometry {
         ContentGeometry(layout: app.prefs.value.tabLayout, sidebarCollapsed: app.prefs.value.sidebarCollapsed,
                         chromeHidden: chrome.chromeHidden,
-                        accessoryHeight: app.prefs.value.tabLayout == .dock && hasAccessories ? ContentGeometry.accessoryRowHeight : 0)
+                        accessoryHeight: app.prefs.value.tabLayout == .dock && hasAccessories ? ContentGeometry.accessoryRowHeight : 0,
+                        addressOnTop: app.prefs.value.addressOnTop)
     }
 
     /// The geometry as SwiftUI should draw it: reads the observed state so views follow changes.
@@ -525,6 +529,14 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     func windowDidMove(_ notification: Notification) { scheduleFrameSave() }
 
     func windowDidBecomeKey(_ notification: Notification) { app.mainWindowBecameKey(windowID) }
+
+    /// The last window's close button quits (when that's the setting) rather than leaving Lintel running
+    /// with no window. Quitting before the window goes keeps its pages for next time, as ⌘Q does.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard app.closingQuits(windowID) else { return true }
+        NSApp.terminate(nil)
+        return false
+    }
 
     func windowWillClose(_ notification: Notification) {
         saveFrame()

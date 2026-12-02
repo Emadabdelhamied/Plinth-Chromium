@@ -39,6 +39,14 @@ struct StartupSettingsView: View {
                                                 set: { on in prefs.update { $0.sidebarCollapsed = on } }))
                     .disabled(prefs.value.tabLayout != .sidebar)
                 SettingsDivider()
+                SettingsRow(title: "Address", caption: addressCaption) {
+                    SettingsSegmented(label: "Address",
+                                      options: [(false, "In the sidebar"), (true, "Above the page")],
+                                      selection: Binding(get: { prefs.value.addressOnTop },
+                                                         set: { onTop in prefs.update { $0.addressOnTop = onTop } }))
+                }
+                .disabled(prefs.value.tabLayout != .sidebar)
+                SettingsDivider()
                 SettingsRow(title: "Fade pages to the shelf", caption: fadeCaption) {
                     SettingsMenuPicker(label: "Fade pages to the shelf",
                                        options: FadeBehavior.allCases.map { ($0, $0.displayName) },
@@ -74,6 +82,13 @@ struct StartupSettingsView: View {
         case .dock: "Pages sit on the bar along the bottom of each window."
         case .sidebar: "Pages are listed down the left of each window."
         }
+    }
+
+    private var addressCaption: String {
+        guard prefs.value.tabLayout == .sidebar else { return "Applies when pages are in the sidebar." }
+        return prefs.value.addressOnTop
+            ? "A strip above the page shows where you are. Click it, or press ⌘L, to search or type an address."
+            : "The address sits at the top of the sidebar."
     }
 
     private var fadeCaption: String {

@@ -1,3 +1,4 @@
+import Foundation
 import PlinthModel
 import PlinthStore
 
@@ -91,6 +92,26 @@ public enum ActionRouter {
         let next = wasSelected ? mostRecent(in: windowID, excluding: [id], store: store) : nil
         store.closePage(id)
         if let next { store.select(next, in: windowID) }
+    }
+
+    /// A pin's "Close Tab": the pin stays, and its page is unloaded (`discard`) to open at the pin's home
+    /// page next time. Windows showing it move to their most recently used other page first. With no
+    /// other page to show, the pin only goes back to its home page. Returns whether the page was unloaded.
+    @discardableResult
+    static func closePinTab(_ pin: SiteID, store: BrowserStore, discard: (PageID, URL) -> Void) -> Bool {
+        guard let p = store.pins.first(where: { $0.id == pin }) else { return false }
+        let page = p.page.id
+        var moves: [(WindowID, PageID)] = []
+        for window in store.windows where window.selectedPageID == page {
+            guard let next = mostRecent(in: window.id, excluding: [page], store: store) else {
+                store.resetPin(pin)
+                return false
+            }
+            moves.append((window.id, next))
+        }
+        for (window, next) in moves { store.select(next, in: window) }
+        discard(page, p.homeURL)
+        return true
     }
 
     /// The most recently used page in the window (its sites' pages and its pins), leaving some out.

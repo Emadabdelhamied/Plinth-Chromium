@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import PlinthCEF
 import PlinthModel
 import PlinthFade
 import PlinthSidebar
@@ -9,7 +10,7 @@ import PlinthSidebar
 ///
 ///   PLINTH_STEPS="wait 3; open https://example.com; layout sidebar; state; select 1; pin; quit"
 ///
-/// wait <s> · open <url> · nav <url> · select <n> (⌘-number) · pin · unpin · folder · keep · putaway ·
+/// wait <s> · open <url> · nav <url> · select <n> (⌘-number) · pin · unpin · closepin [n] · folder · keep · putaway ·
 /// split · layout dock|sidebar · collapse · command · shelf · close · state ·
 /// js <script> · readtext · dwell <s> · meaning <query> · restore · card · clickcard · mini <url> · promote · promotekey ·
 /// minikey · eval <expr> · zoom [in|out|reset] · setting <name> on|off · private <url> · quit
@@ -18,6 +19,9 @@ import PlinthSidebar
 /// modelset server <url>|model <name>|outside on|off|summaries on|off|key <key>
 ///
 /// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh)
+///
+/// Address, quitting and updates: addresstop on|off · quitprefs [warn on|off] · xbutton (the close button) ·
+/// updatecheck [version]
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
@@ -92,6 +96,35 @@ enum DebugSteps {
             if let site = selectedSite() { store.pin(site: site.id) }
         case "unpin":
             if let pin = store.pins.first { store.unpin(pin.id, into: wid) }
+        case "closepin":
+            // closepin [n]: the n-th pin's "Close Tab" (the first by default), then what is shown and loaded.
+            let pins = store.pins
+            guard let pin = pins.indices.contains((Int(arg) ?? 1) - 1) ? pins[(Int(arg) ?? 1) - 1] : nil else {
+                log("closepin: no such pin"); return
+            }
+            app.closePinTab(pin.id)
+            try? await Task.sleep(for: .milliseconds(300))
+            log("closepin: \(pin.name) loaded=\(app.pool.existing(pin.page.id) != nil) "
+                + "reopensAt=\(app.pool.reopenAt[pin.page.id]?.absoluteString ?? "-") selected=\(window()?.selectedPageID.flatMap { store.page($0)?.name } ?? "-")")
+        case "addresstop":
+            // addresstop on|off: the address above the page or in the sidebar; logs the strip and the page.
+            app.prefs.update { $0.addressOnTop = arg == "on" }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let c = app.controller(for: wid), let size = c.window.contentView?.bounds.size else { return }
+            log("addresstop: strip=\(c.geometry.addressStripFrame(in: size).map { NSStringFromRect($0) } ?? "-") "
+                + "page=\(NSStringFromRect(c.geometry.pageFrame(in: size))) attached=\(c.chrome.attached.values.map { NSStringFromRect($0) })")
+        case "quitprefs":
+            // quitprefs [warn on|off]: the quitting settings, and what Chromium's own preference says.
+            if arg.hasPrefix("warn ") { app.prefs.update { $0.warnBeforeQuitting = arg.hasSuffix(" on") } }
+            log("quitprefs: lastWindowQuits=\(app.prefs.value.quitWhenLastWindowCloses) closingThisQuits=\(app.closingQuits(wid)) "
+                + "warn=\(app.prefs.value.warnBeforeQuitting) chromium.confirm_to_quit=\(PCEFRuntime.globalBoolPreference("browser.confirm_to_quit").map { "\($0.boolValue)" } ?? "none")")
+        case "xbutton":
+            // Clicks the window's close button, as a person would.
+            app.controller(for: wid)?.window.standardWindowButton(.closeButton)?.performClick(nil)
+        case "updatecheck":
+            // updatecheck [version]: asks GitHub for the latest release, as Check for Updates does without Sparkle.
+            let outcome = await GitHubUpdates.check(currentVersion: arg.isEmpty ? GitHubUpdates.currentVersion : arg)
+            log("updatecheck: \(outcome)")
         case "folder":
             // Puts the first two pins into a new folder.
             if store.pins.count >= 2 { app.handle(.groupPins(store.pins[1].id, onto: store.pins[0].id), in: wid) }

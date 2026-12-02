@@ -50,6 +50,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Global Privacy Control: sends `Sec-GPC: 1` with every page request and makes
 /// `navigator.globalPrivacyControl` true in renderers started from now on.
 @property (class) BOOL globalPrivacyControl;
+/// Sets one Chromium preference that belongs to the whole browser rather than a profile (Local State),
+/// such as browser.confirm_to_quit. `value` as for -[PCEFProfile setPreference:value:]. Returns NO, and
+/// logs, when Chromium refuses it. Call after +startWithCachePath:mockKeychain:.
++ (BOOL)setGlobalPreference:(NSString *)name value:(id)value;
+/// A global boolean preference, or nil when Chromium has none by that name.
++ (nullable NSNumber *)globalBoolPreference:(NSString *)name;
 /// Logs lifecycle steps to stderr when PLINTH_CEF_LOG is set.
 + (void)log:(NSString *)message;
 /// Unpacked extension folders to load at startup (Chromium's --load-extension), for development and tests.

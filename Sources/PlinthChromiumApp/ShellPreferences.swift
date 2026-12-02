@@ -19,6 +19,12 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var arcSpaces: [String: UUID] = [:]
     /// Arc profile folder -> the profile it was imported as, which may since have been renamed.
     public var arcProfiles: [String: UUID] = [:]
+    /// In the sidebar layout, the address sits in a strip above the page instead of in the sidebar.
+    public var addressOnTop = false
+    /// Closing the last browser window quits, keeping its pages for next time as ⌘Q does.
+    public var quitWhenLastWindowCloses = true
+    /// Chromium's "Hold ⌘Q to quit" (browser.confirm_to_quit). Off: ⌘Q quits at once.
+    public var warnBeforeQuitting = false
 
     public init() {}
 
@@ -32,6 +38,9 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         profilesToRemove = (try? c.decode(Set<UUID>.self, forKey: .profilesToRemove)) ?? []
         arcSpaces = (try? c.decode([String: UUID].self, forKey: .arcSpaces)) ?? [:]
         arcProfiles = (try? c.decode([String: UUID].self, forKey: .arcProfiles)) ?? [:]
+        addressOnTop = (try? c.decode(Bool.self, forKey: .addressOnTop)) ?? false
+        quitWhenLastWindowCloses = (try? c.decode(Bool.self, forKey: .quitWhenLastWindowCloses)) ?? true
+        warnBeforeQuitting = (try? c.decode(Bool.self, forKey: .warnBeforeQuitting)) ?? false
     }
 }
 

@@ -374,7 +374,28 @@ CefScopedLibraryLoader *gLoader = nullptr;
 
 } // namespace
 
+static CefRefPtr<CefValue> CefValueFromNSObject(id object);
+
 @implementation PCEFRuntime
+
++ (BOOL)setGlobalPreference:(NSString *)name value:(id)object {
+    CefRefPtr<CefPreferenceManager> manager = CefPreferenceManager::GetGlobalPreferenceManager();
+    CefRefPtr<CefValue> value = CefValueFromNSObject(object);
+    CefString cefName = CefFromNSString(name), error;
+    bool ok = manager && value && manager->CanSetPreference(cefName) && manager->SetPreference(cefName, value, error);
+    PLog([NSString stringWithFormat:@"pref %@ = %@ (global): %@%@", name, object, ok ? @"set" : @"refused",
+                                    error.empty() ? @"" : [@" " stringByAppendingString:NSStringFromCef(error)]]);
+    return ok;
+}
+
++ (nullable NSNumber *)globalBoolPreference:(NSString *)name {
+    CefRefPtr<CefPreferenceManager> manager = CefPreferenceManager::GetGlobalPreferenceManager();
+    CefString cefName = CefFromNSString(name);
+    if (!manager || !manager->HasPreference(cefName)) return nil;
+    CefRefPtr<CefValue> value = manager->GetPreference(cefName);
+    if (!value || value->GetType() != VTYPE_BOOL) return nil;
+    return @(value->GetBool());
+}
 
 + (NSArray<NSString *> *)unpackedExtensions { return gUnpackedExtensions; }
 + (void (^)(NSString *, NSString *))strayBrowserHandler { return gStrayHandler; }

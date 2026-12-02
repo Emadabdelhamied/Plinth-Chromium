@@ -92,7 +92,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// Set by the app's entry point when the build can update itself (Sparkle); nil otherwise.
     public static var checkForUpdates: (() -> Void)?
 
-    @objc func menuCheckForUpdates(_ sender: Any?) { Self.checkForUpdates?() }
+    @objc func menuCheckForUpdates(_ sender: Any?) {
+        if let sparkle = Self.checkForUpdates { sparkle() } else { GitHubUpdates.checkAndShow() }
+    }
 
     public static func main() {
         let application = PCEFApplication.shared as! PCEFApplication
@@ -200,11 +202,13 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         setUpLoyalty()
         setUpAI()
         settings.observe { [weak self] old, new in self?.settingsDidChange(from: old, to: new) }
+        applyQuitWarning(prefs.value.warnBeforeQuitting)
         prefs.observe { [weak self] old, new in
             guard let self else { return }
             self.store.groupSuggestionsEnabled = new.suggestGroups
+            if old.warnBeforeQuitting != new.warnBeforeQuitting { self.applyQuitWarning(new.warnBeforeQuitting) }
             guard old.tabLayout != new.tabLayout || old.sidebarCollapsed != new.sidebarCollapsed
-                    || old.suggestGroups != new.suggestGroups else { return }
+                    || old.suggestGroups != new.suggestGroups || old.addressOnTop != new.addressOnTop else { return }
             for c in self.controllers.values { c.refreshContent() }
         }
         NSApp.mainMenu = MainMenu.build(app: self)
@@ -286,7 +290,32 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         }
     }
 
+    // Closing the last window quits through `closingQuits` instead (BrowserWindowController.windowShouldClose),
+    // before the window goes, so its pages stay for next time as they do with ⌘Q.
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Whether closing a browser window should quit instead: the setting is on, nothing is quitting
+    /// already, and no other browser window (or mini window) would be left. Pure, so it can be tested.
+    nonisolated static func closingQuits(setting: Bool, isTerminating: Bool, otherBrowserWindows: Int, miniWindows: Int) -> Bool {
+        setting && !isTerminating && otherBrowserWindows == 0 && miniWindows == 0
+    }
+
+    /// Whether closing `window` should quit Lintel.
+    func closingQuits(_ window: WindowID) -> Bool {
+        Self.closingQuits(setting: prefs.value.quitWhenLastWindowCloses, isTerminating: isTerminating,
+                          otherBrowserWindows: controllers.keys.filter { $0 != window }.count,
+                          miniWindows: miniWindows.count)
+    }
+
+    /// "Close Tab" on a pin (the sidebar's menu): see `ActionRouter.closePinTab`.
+    func closePinTab(_ pin: SiteID) {
+        ActionRouter.closePinTab(pin, store: store) { [pool] page, home in pool?.discard(page, reopeningAt: home) }
+    }
+
+    /// Chromium's "Hold ⌘Q to quit" follows the setting (a browser-wide preference, not a profile's).
+    func applyQuitWarning(_ on: Bool) {
+        PCEFRuntime.setGlobalPreference("browser.confirm_to_quit", value: NSNumber(value: on))
+    }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
