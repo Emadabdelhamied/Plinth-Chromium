@@ -32,6 +32,8 @@ jobs:
   build:
     name: Build for ${{ matrix.arch }}
     runs-on: macos-26
+    # A build, signing and notarizing take well under this; a run that hangs stops instead of using 6 hours.
+    timeout-minutes: 90
     strategy:
       fail-fast: true
       matrix:
@@ -110,10 +112,11 @@ jobs:
           [[ -n "$SPARKLE_PRIVATE_KEY" ]] || { echo "::error::Set the SPARKLE_PRIVATE_KEY secret."; exit 1; }
           swift package resolve
           tools=.build/artifacts/sparkle/Sparkle/bin
+          # Kept for release.sh, which signs the update with the file: sign_update would otherwise ask
+          # before reading a key generate_keys put in the keychain, and nobody can answer on a runner.
           key="$RUNNER_TEMP/sparkle.key"
           printf '%s' "$SPARKLE_PRIVATE_KEY" > "$key"
           "$tools/generate_keys" -f "$key" > /dev/null
-          rm -f "$key"
           [[ "$("$tools/generate_keys" -p)" == "$SPARKLE_PUBLIC_KEY_EXPECTED" ]] \
             || { echo "::error::The SPARKLE_PRIVATE_KEY secret isn't Lintel's Sparkle key."; exit 1; }
 
@@ -121,6 +124,8 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           RELEASES_REPO: ${{ github.repository }}
+          SPARKLE_KEY_FILE: ${{ runner.temp }}/sparkle.key
+          SPARKLE_PUBLIC_KEY: ${{ env.SPARKLE_PUBLIC_KEY_EXPECTED }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -139,14 +144,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Delete the keychain
+      - name: Delete the keychain and the Sparkle key
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/sparkle.key"
 
   publish:
     name: Publish the release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

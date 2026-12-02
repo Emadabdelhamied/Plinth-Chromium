@@ -23,6 +23,8 @@
 #   SKIP_NOTARIZE=1 a signed but not notarized dry run (no appcast signature check by Gatekeeper)
 #   ARCH            arm64 or x86_64 (default: this Mac's processor)
 #   RELEASES_REPO   the GitHub repo ("owner/name") whose releases hold the DMGs and feeds
+#   SPARKLE_KEY_FILE  Sparkle's private key in a file (generate_keys -x), with SPARKLE_PUBLIC_KEY, instead
+#                     of the keychain: for CI, where nobody can answer a keychain prompt
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -58,7 +60,17 @@ IDENTITY="$(security find-identity -v -p codesigning | grep 'Developer ID Applic
 swift package resolve >/dev/null
 SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
 [[ -x "$SPARKLE_BIN/sign_update" ]] || fail "Sparkle's tools are missing from $SPARKLE_BIN"
-PUBLIC_KEY="$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null)" || fail "no Sparkle key in your login keychain"
+# Sparkle's key: from the login keychain, or from a file (CI). sign_update asks before it reads a key
+# another tool put in the keychain, and on a runner nobody can answer, so CI hands it the file.
+if [[ -n "${SPARKLE_KEY_FILE:-}" ]]; then
+    [[ -f "$SPARKLE_KEY_FILE" ]] || fail "no Sparkle key file at $SPARKLE_KEY_FILE"
+    PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
+    [[ -n "$PUBLIC_KEY" ]] || fail "SPARKLE_KEY_FILE needs SPARKLE_PUBLIC_KEY"
+    SIGN_KEY=(--ed-key-file "$SPARKLE_KEY_FILE")
+else
+    PUBLIC_KEY="$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null)" || fail "no Sparkle key in your login keychain"
+    SIGN_KEY=()
+fi
 
 if [[ "${SKIP_NOTARIZE:-0}" != 1 ]]; then
     xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
@@ -87,14 +99,14 @@ codesign --force --sign "$IDENTITY" --timestamp "$DMG"
 
 if [[ "${SKIP_NOTARIZE:-0}" != 1 ]]; then
     step "Notarizing (a few minutes)"
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait | tee "$WORK/notary.log"
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait --timeout "${NOTARY_TIMEOUT:-45m}" | tee "$WORK/notary.log"
     grep -q "status: Accepted" "$WORK/notary.log" || fail "notarization wasn't accepted (see $WORK/notary.log)"
     xcrun stapler staple "$DMG"
     spctl -a -t open --context context:primary-signature -vv "$DMG" 2>&1 | grep -q accepted || fail "Gatekeeper rejects the DMG"
 fi
 
 step "Writing the update feed"
-SIGNATURE="$("$SPARKLE_BIN/sign_update" "$DMG")"   # sparkle:edSignature="…" length="…"
+SIGNATURE="$("$SPARKLE_BIN/sign_update" "${SIGN_KEY[@]}" "$DMG")"   # sparkle:edSignature="…" length="…"
 NOTES=""
 if [[ -n "${RELEASE_NOTES:-}" && -f "$RELEASE_NOTES" ]]; then
     # The update window shows HTML: paragraphs, bullet lists and **bold** are enough for the notes.
