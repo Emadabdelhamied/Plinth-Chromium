@@ -1,0 +1,44 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Plinth-Chromium}",
+      "name": "Debug PlinthChromium",
+      "target": "PlinthChromium",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug PlinthChromium"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Plinth-Chromium}",
+      "name": "Release PlinthChromium",
+      "target": "PlinthChromium",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release PlinthChromium"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Plinth-Chromium}",
+      "name": "Debug PlinthChromiumHelper",
+      "target": "PlinthChromiumHelper",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug PlinthChromiumHelper"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Plinth-Chromium}",
+      "name": "Release PlinthChromiumHelper",
+      "target": "PlinthChromiumHelper",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release PlinthChromiumHelper"
+    }
+  ]
+}
