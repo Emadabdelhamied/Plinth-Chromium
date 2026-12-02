@@ -242,3 +242,30 @@ import PlinthStore
                 == ["Never", "After 15 minutes", "After 30 minutes", "After 1 hour", "After 2 hours"])
     }
 }
+
+/// The app finds its resource bundle (the font) inside itself, wherever it was built.
+@Suite struct ResourceBundleTests {
+    /// A bare .app with an Info.plist, and the resource bundle in Contents/Resources when `withBundle`.
+    func app(withBundle: Bool) throws -> Bundle {
+        let root = FileManager.default.temporaryDirectory.appending(path: "lintel-bundle-\(UUID().uuidString)/Test.app")
+        let contents = root.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents.appending(path: "Resources"), withIntermediateDirectories: true)
+        try Data(#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.app</string></dict></plist>"#.utf8)
+            .write(to: contents.appending(path: "Info.plist"))
+        if withBundle {
+            try FileManager.default.createDirectory(at: contents.appending(path: "Resources/\(Brand.resourceBundleName)/Fonts"),
+                                                    withIntermediateDirectories: true)
+        }
+        return try #require(Bundle(url: root))
+    }
+
+    @Test func itIsFoundInTheAppsResources() throws {
+        let app = try app(withBundle: true)
+        let found = try #require(Brand.resourceBundleURL(in: app))
+        #expect(found.path.hasSuffix("Contents/Resources/\(Brand.resourceBundleName)"))
+    }
+
+    @Test func anAppWithoutItHasNone() throws {
+        #expect(Brand.resourceBundleURL(in: try app(withBundle: false)) == nil)
+    }
+}

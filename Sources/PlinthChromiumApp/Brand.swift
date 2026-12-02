@@ -32,11 +32,30 @@ enum Brand {
     }
 
     nonisolated(unsafe) private static var fontLoaded = false
+    static var isDisplayFontLoaded: Bool { fontLoaded }
+
+    static let resourceBundleName = "PlinthChromium_PlinthChromiumApp.bundle"
+
+    /// The app's own resource bundle (the font). SwiftPM's `Bundle.module` looks beside the .app, not in
+    /// Contents/Resources where bundle.sh puts it, and then at the folder it was built in, so a copy built
+    /// anywhere else (GitHub Actions) found neither and stopped at launch. This looks in the app, and uses
+    /// SwiftPM's lookup only when running straight from the build folder (swift run, tests); in an app
+    /// without the bundle it gives nil, and the system face stands in for Space Grotesk.
+    static let resources: Bundle? = {
+        if let url = resourceBundleURL(in: Bundle.main) { return Bundle(url: url) }
+        return Bundle.main.bundleURL.pathExtension == "app" ? nil : Bundle.module
+    }()
+
+    /// Where `main` holds the resource bundle: its Resources folder (an app), or beside it.
+    static func resourceBundleURL(in main: Bundle, fileManager: FileManager = .default) -> URL? {
+        [main.resourceURL, main.bundleURL].compactMap { $0?.appendingPathComponent(resourceBundleName) }
+            .first { fileManager.fileExists(atPath: $0.path) }
+    }
 
     /// Registers the bundled Space Grotesk for this process. Called once at launch.
     static func registerFonts() {
         guard !fontLoaded,
-              let url = Bundle.module.url(forResource: "SpaceGrotesk-Variable", withExtension: "ttf", subdirectory: "Fonts")
+              let url = resources?.url(forResource: "SpaceGrotesk-Variable", withExtension: "ttf", subdirectory: "Fonts")
         else { return }
         var error: Unmanaged<CFError>?
         fontLoaded = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)

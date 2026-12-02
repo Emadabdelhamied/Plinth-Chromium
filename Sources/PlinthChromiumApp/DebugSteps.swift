@@ -18,7 +18,7 @@ import PlinthSidebar
 /// Ask and the model server: ask [question] · askstate · askwait <s> · localmodel [s] ·
 /// modelset server <url>|model <name>|outside on|off|summaries on|off|key <key>
 ///
-/// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh)
+/// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh) · fonts
 ///
 /// Address, quitting and updates: addresstop on|off · quitprefs [warn on|off] · xbutton (the close button) ·
 /// updatecheck [version] · sleeppages [minutes]
@@ -183,6 +183,9 @@ enum DebugSteps {
             try? await Task.sleep(for: .seconds(Double(arg) ?? 1))
             log("localmodel: \(app.localModel.map { "\($0.status)" } ?? "none") ai=\(app.ai.availability) "
                 + "outside=\(app.modelServerOutside ?? "-") summaries=\(app.summariesMayUseModel)")
+        case "fonts":
+            // Whether Space Grotesk loaded, and from which resource bundle.
+            log("fonts: spaceGrotesk=\(Brand.isDisplayFontLoaded) bundle=\(Brand.resources?.bundleURL.path ?? "none")")
         case "exporticon":
             // exporticon <folder>: Lintel.iconset and a picture of each colourway (Scripts/dev/make-icon.sh),
             // and the in-app marks rendered offscreen (no screen recording needed to look at them).
