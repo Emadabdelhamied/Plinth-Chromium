@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import PlinthModel
@@ -165,5 +166,46 @@ import PlinthStore
         #expect(await check(none) == .noReleases)
         guard case .failed = await check(broken) else { Issue.record("expected a failure"); return }
         guard case .failed = await check(StubServer.newPort()) else { Issue.record("expected no connection"); return }
+    }
+}
+
+/// Site icons are kept small: some sites serve them thousands of pixels wide.
+@Suite struct FaviconSizeTests {
+    /// A plain square-ish picture, `width` by `height` pixels, in `type` (PNG by default).
+    static func picture(_ sizes: [(Int, Int)], type: String = "public.png") -> Data {
+        let data = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(data, type as CFString, sizes.count, nil)!
+        for (w, h) in sizes {
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        }
+        CGImageDestinationFinalize(dest)
+        return data as Data
+    }
+
+    @Test func aHugeIconIsDecodedSmall() throws {
+        let icon = try #require(Favicons.icon(from: Self.picture([(2000, 1000)])))
+        #expect(icon.wasShrunk)
+        let rep = try #require(icon.image.representations.first)
+        #expect(rep.pixelsWide == Favicons.maxPixels && rep.pixelsHigh == Favicons.maxPixels / 2)
+    }
+
+    @Test func aSmallIconStaysAsItIs() throws {
+        let icon = try #require(Favicons.icon(from: Self.picture([(32, 32)])))
+        #expect(!icon.wasShrunk)
+        #expect(icon.image.representations.first?.pixelsWide == 32)
+    }
+
+    @Test func anIcoFileGivesItsLargestPictureShrunk() throws {
+        let icon = try #require(Favicons.icon(from: Self.picture([(16, 16), (256, 256)], type: "com.microsoft.ico")))
+        #expect(icon.wasShrunk)
+        #expect(icon.image.representations.first?.pixelsWide == Favicons.maxPixels)
+    }
+
+    @Test func somethingThatIsntAPictureIsNothing() {
+        #expect(Favicons.icon(from: Data("<html>not an icon</html>".utf8)) == nil)
     }
 }

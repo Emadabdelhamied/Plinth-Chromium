@@ -297,7 +297,11 @@ final class Favicons {
         guard let dir = cacheDirectory,
               let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
         for file in files where file.pathExtension == "png" {
-            if let image = NSImage(contentsOf: file) { images[SiteKey(file.deletingPathExtension().lastPathComponent)] = image }
+            guard let data = try? Data(contentsOf: file), let icon = Self.icon(from: data) else { continue }
+            let key = SiteKey(file.deletingPathExtension().lastPathComponent)
+            images[key] = icon.image
+            // An icon kept full size by an earlier version is written again at the size kept now.
+            if icon.wasShrunk { store(icon.image, for: key) }
         }
     }
 
@@ -326,6 +330,45 @@ final class Favicons {
             ?? Color(hue: SiteTint.hue(for: key.host), saturation: 0.55, brightness: 0.85)
         if images[key] != nil { tints[key] = colour }
         return colour
+    }
+
+    /// The most pixels an icon keeps on a side. Icons are drawn a few dozen points wide at most, but
+    /// some sites serve them thousands of pixels wide, which decoded would take hundreds of MB each.
+    nonisolated static let maxPixels = 128
+
+    /// `data` (PNG, ICO, JPEG or anything else ImageIO or NSImage reads) as an icon at most `maxPixels`
+    /// on a side, decoded straight to that size; `wasShrunk` when the original was bigger.
+    nonisolated static func icon(from data: Data, maxPixels: Int = maxPixels) -> (image: NSImage, wasShrunk: Bool)? {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 {
+            // The largest picture in the file (an .ico can hold several sizes).
+            var best = 0, side = 0
+            for index in 0..<CGImageSourceGetCount(source) {
+                let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+                let s = max(props?[kCGImagePropertyPixelWidth] as? Int ?? 0, props?[kCGImagePropertyPixelHeight] as? Int ?? 0)
+                if s > side { best = index; side = s }
+            }
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceShouldCacheImmediately: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxPixels, side))]
+            if side > 0, let cg = CGImageSourceCreateThumbnailAtIndex(source, best, options as CFDictionary) {
+                return (NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)), side > maxPixels)
+            }
+        }
+        // Something only NSImage reads (an SVG, say): drawn once at the size kept.
+        guard let image = NSImage(data: data), image.isValid, image.size.width > 0, image.size.height > 0 else { return nil }
+        let scale = min(1, CGFloat(maxPixels) / max(image.size.width, image.size.height))
+        let width = max(1, Int((image.size.width * scale).rounded())), height = max(1, Int((image.size.height * scale).rounded()))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        let small = NSImage(size: NSSize(width: width, height: height))
+        small.addRepresentation(rep)
+        return (small, scale < 1)
     }
 
     /// Averages an icon's colourful pixels, ignoring near-white, near-black, grey and transparent ones.
@@ -360,7 +403,7 @@ final class Favicons {
             request.timeoutInterval = 10
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-                  let image = NSImage(data: data), image.isValid else { return }
+                  let image = Self.icon(from: data)?.image else { return }
             self?.images[key] = image
             self?.tints[key] = nil
             self?.store(image, for: key)
