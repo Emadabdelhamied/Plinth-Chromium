@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import PlinthLoyalty
 
-/// Draws the Plinth icon in a brand colourway (docs/brand-guide.md, "Icon source": a 280 by 280 grid).
+/// Draws the Lintel icon in a colourway, on `LintelMark`'s 280 by 280 grid: the tile, the sky and the
+/// sun in the doorway, then the posts and the lintel in the colourway's frame colour.
 enum AppIconRenderer {
     private static func ns(_ hex: String) -> NSColor {
         let v = UInt32(hex.dropFirst(), radix: 16) ?? 0
@@ -15,44 +16,68 @@ enum AppIconRenderer {
         NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
             let inset = dockMargin ? rect.width * 0.1 : 0
             let box = rect.insetBy(dx: inset, dy: inset)
-            let k = box.width / 280
-            func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: box.minX + x * k, y: box.minY + y * k) }
-            func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect { NSRect(x: box.minX + x * k, y: box.minY + y * k, width: w * k, height: h * k) }
+            let k = box.width / LintelMark.grid
+            func r(_ grid: CGRect) -> NSRect { LintelMark.scaled(grid, box.width).offsetBy(dx: box.minX, dy: box.minY) }
 
-            let tile = NSBezierPath(roundedRect: r(0.5, 0.5, 279, 279), xRadius: 64 * k, yRadius: 64 * k)
+            let tile = NSBezierPath(roundedRect: r(CGRect(x: 0.5, y: 0.5, width: 279, height: 279)),
+                                    xRadius: LintelMark.tileCorner * k, yRadius: LintelMark.tileCorner * k)
             ns(way.tile).setFill(); tile.fill()
             let lightTile = way.id == "sunrise" || way.id == "meadow" || way.id == "ember" || way.id == "mono"
             // Light tiles carry a border a shade darker than the tile; dark ones a faint light edge.
             (lightTile ? ns("#D9D0BC") : NSColor(white: 1, alpha: 0.16)).setStroke()
             tile.lineWidth = k; tile.stroke()
 
-            // The arch: 92..188 wide, flat bottom at 192, round top of radius 48.
-            let arch = NSBezierPath()
-            arch.move(to: p(92, 192)); arch.line(to: p(92, 108))
-            arch.appendArc(withCenter: p(140, 108), radius: 48 * k, startAngle: 180, endAngle: 0, clockwise: false)
-            arch.line(to: p(188, 192)); arch.close()
-
+            // The sky and the rising sun, inside the doorway. When the sky is the posts' colour (Mono), a
+            // gap of tile shows between them, so the doorway doesn't merge into one block.
+            let o = LintelMark.opening
+            let sameAsPosts = way.sky.count == 1 && way.sky[0] == way.frame
+            let sky = sameAsPosts ? CGRect(x: o.minX + 6, y: o.minY + 6, width: o.width - 12, height: o.height - 6) : o
             NSGraphicsContext.saveGraphicsState()
-            arch.addClip()
+            NSBezierPath(rect: r(sky)).addClip()
             let colours = way.sky.count > 1 ? way.sky.map(ns) : [ns(way.sky[0]), ns(way.sky[0])]
             let locations: [CGFloat] = colours.count == 3 ? [0, 0.6, 1] : [0, 1]
             // The view is flipped: the gradient angle 90 runs top to bottom.
-            NSGradient(colors: colours, atLocations: locations, colorSpace: .sRGB)?.draw(in: r(92, 60, 96, 132), angle: 90)
+            NSGradient(colors: colours, atLocations: locations, colorSpace: .sRGB)?.draw(in: r(LintelMark.opening), angle: 90)
             ns(way.sun).setFill()
-            NSBezierPath(ovalIn: r(114, 160, 52, 52)).fill()
+            NSBezierPath(ovalIn: r(LintelMark.sun)).fill()
             NSGraphicsContext.restoreGraphicsState()
 
-            let frame = NSBezierPath()
-            frame.move(to: p(92, 192)); frame.line(to: p(92, 108))
-            frame.appendArc(withCenter: p(140, 108), radius: 48 * k, startAngle: 180, endAngle: 0, clockwise: false)
-            frame.line(to: p(188, 192))
-            frame.lineWidth = 10 * k; frame.lineJoinStyle = .round
-            ns(way.frame).setStroke(); frame.stroke()
-
+            // The posts, then the lintel across them.
             ns(way.frame).setFill()
-            NSBezierPath(roundedRect: r(72, 190, 136, 20), xRadius: 4 * k, yRadius: 4 * k).fill()
-            NSBezierPath(roundedRect: r(50, 214, 180, 20), xRadius: 4 * k, yRadius: 4 * k).fill()
+            for post in [LintelMark.leftPost, LintelMark.rightPost] {
+                NSBezierPath(roundedRect: r(post), xRadius: LintelMark.postCorner * k, yRadius: LintelMark.postCorner * k).fill()
+            }
+            NSBezierPath(roundedRect: r(LintelMark.beam), xRadius: LintelMark.beamCorner * k, yRadius: LintelMark.beamCorner * k).fill()
             return true
+        }
+    }
+
+    /// A PNG exactly `pixels` wide.
+    static func png(_ way: LoyaltyColourway, pixels: Int, dockMargin: Bool) -> Data? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = NSSize(width: pixels, height: pixels)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image(way, size: CGFloat(pixels), dockMargin: dockMargin).draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// The Sunrise icon (the one the app ships with) as an .iconset for `iconutil -c icns`, with the margin
+    /// macOS icons have, and a picture of every colourway beside it. Scripts/dev/make-icon.sh uses it.
+    static func exportIconSet(to folder: URL) throws {
+        let iconset = folder.appending(path: "Lintel.iconset")
+        try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+        for points in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                let name = "icon_\(points)x\(points)\(scale == 2 ? "@2x" : "").png"
+                try png(.sunrise, pixels: points * scale, dockMargin: true)?.write(to: iconset.appending(path: name))
+            }
+        }
+        for way in LoyaltyColourway.all {
+            try png(way, pixels: 256, dockMargin: true)?.write(to: folder.appending(path: "colourway-\(way.id).png"))
         }
     }
 }

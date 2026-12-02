@@ -135,11 +135,11 @@ extension WelcomeCard {
         case .fading:
             "Pages you leave alone grow faint, then go to the shelf, so the list stays short and nothing is lost. Bring one back and a card reminds you where you left off."
         case .meaning:
-            "Search the shelf and your history for \u{201C}that article about sourdough\u{201D} and Plinth finds it. The AI runs on your Mac, so what you read never leaves it."
+            "Search the shelf and your history for \u{201C}that article about sourdough\u{201D} and Lintel finds it. The AI runs on your Mac, so what you read never leaves it."
         case .extensions:
-            "Add extensions from the Chrome Web Store; they live under the puzzle-piece button. Sign-in windows they open float over Plinth until you\u{2019}re done."
+            "Add extensions from the Chrome Web Store; they live under the puzzle-piece button. Sign-in windows they open float over Lintel until you\u{2019}re done."
         case .points:
-            "Using Plinth earns points: each day you browse, your first pin, your first split. Every level unlocks a new app icon and accent colour."
+            "Using Lintel earns points: each day you browse, your first pin, your first split. Every level unlocks a new app icon and accent colour."
         case .getStarted:
             "Bring your bookmarks, history and passwords from Safari, Chrome, Arc, Firefox and others. You can also do it later in Settings."
         }

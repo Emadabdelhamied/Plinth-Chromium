@@ -32,7 +32,7 @@ extension BrowserWindowController {
     static func askMessage(for availability: AIAvailability) -> String? {
         switch availability {
         case .available: return nil
-        case .turnedOff: return "On-device AI is turned off. Turn it on here or from the Plinth menu."
+        case .turnedOff: return "On-device AI is turned off. Turn it on here or from the Lintel menu."
         case .unavailable(let reason): return reason
         }
     }

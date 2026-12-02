@@ -1,49 +1,47 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="The Plinth icon: an arch on a slab, filled with a blue-to-peach sky">
+  <img src="docs/images/icon.png" width="128" height="128" alt="The Lintel icon: a doorway of two posts under a lintel, with a blue-to-peach sky and a rising sun">
 </p>
 
-<h1 align="center">Plinth Chromium</h1>
+<h1 align="center">Lintel</h1>
 
 <p align="center">
-  <b>A calm, native macOS browser on Chromium, with Chrome extensions.</b><br>
+  <b>A calm, native macOS browser on Chromium, with Chrome extensions, for Apple silicon and Intel Macs.</b><br>
   Pages grouped by website, sites that fade onto a shelf, and on-device AI, in a dock or a sidebar.
 </p>
 
 <p align="center">
-  <a href="https://github.com/brandonzalcman/plinth-chromium-releases/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/brandonzalcman/plinth-chromium-releases?label=download&color=2F5BEA"></a>
   <img alt="macOS 26 or later" src="https://img.shields.io/badge/macOS-26%2B-1C1C1A">
   <img alt="Apple silicon and Intel" src="https://img.shields.io/badge/Mac-Apple%20silicon%20%7C%20Intel-1C1C1A">
   <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-D9D0BC"></a>
-  <a href="https://getplinth.dev"><img alt="Website: getplinth.dev" src="https://img.shields.io/badge/web-getplinth.dev-FFC9A3"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/brandonzalcman/plinth-chromium-releases/releases/latest"><b>Download</b></a> ·
-  <a href="https://getplinth.dev">Website</a> ·
-  <a href="#build-and-run">Build from source</a> ·
+  <a href="#build-and-run"><b>Build from source</b></a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
-  <a href="https://github.com/brandonzalcman/Plinth">Plinth for WebKit</a>
+  <a href="https://github.com/brandonzalcman/Plinth-Chromium">Plinth Chromium, the original</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/sidebar.webp" width="860" alt="Plinth Chromium with its sidebar: the address field at the top, pinned sites on a slab, and site cards with their pages, beside swift.org">
+  <img src="docs/images/sidebar.webp" width="860" alt="The browser with its sidebar: the address field at the top, pinned sites on a slab, and site cards with their pages, beside swift.org">
 </p>
 
-Plinth Chromium is [Plinth](https://github.com/brandonzalcman/Plinth) on Chromium's engine. Pages are named and grouped by website, sites you stop using fade onto a shelf, and there are pins, pin folders, groups and split view. It adds Chrome extensions, which the WebKit version of Plinth can't run.
+Lintel is a fork of [Plinth Chromium](https://github.com/brandonzalcman/Plinth-Chromium) by Brandon Zalcman, which is [Plinth](https://github.com/brandonzalcman/Plinth) on Chromium's engine. Lintel adds Intel Macs, search by meaning without Apple Intelligence, and a model server for Ask and summaries where Apple's model can't run. Otherwise it is Plinth Chromium under its own name and icon (the screenshots below are Plinth Chromium's).
+
+As in Plinth Chromium, pages are named and grouped by website, sites you stop using fade onto a shelf, and there are pins, pin folders, groups and split view. It adds Chrome extensions, which the WebKit version of Plinth can't run.
 
 ## Download
 
-**[Get the latest release](https://github.com/brandonzalcman/plinth-chromium-releases/releases/latest)**. Open the disk image and drag Plinth Chromium to Applications. It's signed and notarized by Apple and updates itself. You can also choose **Plinth → Check for Updates**.
+There are no Lintel releases yet: [build it from source](#build-and-run). Releases will be on the [releases page](https://github.com/Emadabdelhamied/Plinth-Chromium/releases), an Intel and an Apple silicon disk image each, and a release build updates itself (**Lintel → Check for Updates**).
 
-It needs macOS 26, on an Apple silicon or Intel Mac. The releases so far are for Apple silicon; on an Intel Mac, [build it from source](#build-and-run). Past versions and release notes are on the [releases page](https://github.com/brandonzalcman/plinth-chromium-releases/releases).
+It needs macOS 26, on an Apple silicon or Intel Mac.
 
 ## What it does
 
 ### Your pages, in a dock or a sidebar
 
-<img src="docs/images/dock.webp" width="860" alt="Plinth Chromium with the bottom dock: back, forward and reload, pinned sites, the pages of each site, the shelf and the search button">
+<img src="docs/images/dock.webp" width="860" alt="The browser with the bottom dock: back, forward and reload, pinned sites, the pages of each site, the shelf and the search button">
 
-The dock is the Mac app's bar. The sidebar puts the address field at eye level, pins on a slab and sites as cards, and collapses to a rail that flies out on hover. Pages are named and grouped by website, and the ones you leave fade gradually. Switch layouts in **Settings → Pages**.
+The dock is the Mac app's bar. The sidebar puts the address field at eye level, pins on a slab and sites as cards, and collapses to a rail that flies out on hover. pages are named and grouped by website, and the ones you leave fade gradually. Switch layouts in **Settings → Pages**.
 
 ### Split view
 
@@ -71,10 +69,10 @@ Keep Home, Work and Uni apart. Each space has its own pins, pages, shelf, name, 
 
 ### And more
 
-- **Chrome extensions** from the Web Store, with pinned buttons, badges and popups in Plinth's toolbar.
+- **Chrome extensions** from the Web Store, with pinned buttons, badges and popups in the toolbar.
 - **Pins and pin folders**: drag pins together to make a folder, shown as an icon or as a list.
 - **Switch to tab** from the command bar: open, pinned and shelved pages come up first.
-- **Groups**: Plinth notices sites you move between on several days and, now and then, offers to group them.
+- **Groups**: Lintel notices sites you move between on several days and, now and then, offers to group them.
 - **Import** bookmarks, history and passwords from Safari, Chrome, Firefox and other browsers on the Mac, and Arc's spaces, pins and folders.
 - **Privacy settings**: always use HTTPS, block third-party cookies, and send Global Privacy Control.
 - **Peek** (⇧-click a link), a mini window for links from other apps, Points & Levels, and a welcome guide.
@@ -108,7 +106,7 @@ Download CEF once. This is about 140 MB, into `Vendor/cef`, and the download is 
 Scripts/fetch-cef.sh
 ```
 
-Build the app. This makes `build/Plinth Chromium.app`, signed to run on your Mac only, with no iCloud and no updates:
+Build the app. This makes `build/Lintel.app`, signed to run on your Mac only, with no iCloud and no updates:
 
 ```bash
 Scripts/bundle.sh
@@ -125,7 +123,7 @@ ARCH=x86_64 Scripts/bundle.sh
 Run it on a throwaway profile, so your own browsing data is never touched:
 
 ```bash
-PLINTH_STORAGE=/tmp/plinth-chromium-dev "build/Plinth Chromium.app/Contents/MacOS/Plinth Chromium"
+PLINTH_STORAGE=/tmp/lintel-dev "build/Lintel.app/Contents/MacOS/Lintel"
 ```
 
 Run the tests. They cover the shared logic and don't need a running browser:
@@ -158,12 +156,12 @@ Bug reports, fixes and ideas are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Releasing
 
-Maintainers build releases with `Scripts/release.sh <version>`. It makes a Developer ID signed, notarized disk image and a signed [Sparkle](https://sparkle-project.org) update feed in `build/release/`. Both are published in [plinth-chromium-releases](https://github.com/brandonzalcman/plinth-chromium-releases) as release `v<version>`, with notes from `release-notes/<version>.md`. The script needs a Developer ID certificate, a notary profile (`xcrun notarytool store-credentials plinth-notary`) and the Sparkle signing key in the login keychain. None of these are in this repository.
+Maintainers build releases with `Scripts/release.sh <version>`. It makes a Developer ID signed, notarized disk image and a signed [Sparkle](https://sparkle-project.org) update feed in `build/release/`. Both are published in [this repo's releases](https://github.com/Emadabdelhamied/Plinth-Chromium/releases) as release `v<version>`, with notes from `release-notes/<version>.md`. The script needs a Developer ID certificate, a notary profile (`xcrun notarytool store-credentials lintel-notary`) and the Sparkle signing key in the login keychain. None of these are in this repository.
 
-A release is built for one processor at a time, your Mac's unless `ARCH` says otherwise. Apple silicon makes `Plinth-Chromium-<version>.dmg` and `appcast.xml`. Intel (`ARCH=x86_64 Scripts/release.sh <version>`) makes `Plinth-Chromium-<version>-Intel.dmg` and `appcast-intel.xml`, the feed Intel builds check, so an Intel Mac is never offered an Apple silicon update. Run it for both and upload all four files to the same release. `RELEASES_REPO=<owner/name>` publishes to another releases repo.
+A release is built for one processor at a time, your Mac's unless `ARCH` says otherwise. Apple silicon makes `Lintel-<version>.dmg` and `appcast.xml`. Intel (`ARCH=x86_64 Scripts/release.sh <version>`) makes `Lintel-<version>-Intel.dmg` and `appcast-intel.xml`, the feed Intel builds check, so an Intel Mac is never offered an Apple silicon update. Run it for both and upload all four files to the same release. `RELEASES_REPO=<owner/name>` publishes to another releases repo.
 
 ## License
 
-Plinth Chromium is free software under the [GNU General Public License v3](LICENSE), like Plinth. It includes or downloads third-party software under its own licences: Chromium and CEF, Sparkle, and the Space Grotesk font. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Lintel is free software under the [GNU General Public License v3](LICENSE), like Plinth Chromium and Plinth, which it is built from. It includes or downloads third-party software under its own licences: Chromium and CEF, Sparkle, and the Space Grotesk font. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-"Plinth" and the Plinth mark are the project's name and logo. If you ship your own build, please give it a different name and icon.
+"Plinth" and the Plinth mark are the original project's name and logo, and Lintel's builds don't use them. Lintel's mark (a doorway under a lintel) is drawn in `Sources/PlinthChromiumApp/Brand.swift`, and `Scripts/dev/make-icon.sh` turns it into the app icon.

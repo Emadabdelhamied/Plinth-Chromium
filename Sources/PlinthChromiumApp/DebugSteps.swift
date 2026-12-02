@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import PlinthModel
 import PlinthFade
 import PlinthSidebar
@@ -15,6 +16,8 @@ import PlinthSidebar
 ///
 /// Ask and the model server: ask [question] · askstate · askwait <s> · localmodel [s] ·
 /// modelset server <url>|model <name>|outside on|off|summaries on|off|key <key>
+///
+/// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh)
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
@@ -46,6 +49,24 @@ enum DebugSteps {
                 await run(parts[0], arg, app)
             }
         }
+    }
+
+    /// The SwiftUI marks (sidebar and About, and the welcome guide's, finished and half built), as PNGs.
+    private static func renderMarks(to folder: URL) throws {
+        func save(_ view: some View, _ name: String, dark: Bool) throws {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, dark ? .dark : .light))
+            renderer.scale = 2
+            guard let tiff = renderer.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { return }
+            try png.write(to: folder.appending(path: name))
+        }
+        try save(LintelMarkView(size: 120, tile: true).padding(10).background(Color.white), "mark-tile.png", dark: false)
+        try save(LintelMarkView(size: 120).padding(10).background(Color.white), "mark-light.png", dark: false)
+        try save(LintelMarkView(size: 120).padding(10).background(Color(white: 0.12)), "mark-dark.png", dark: true)
+        try save(WelcomeMark(dark: false, size: 120).padding(10).background(Color.white), "welcome-light.png", dark: false)
+        try save(WelcomeMark(dark: true, size: 120).padding(10).background(Color(white: 0.12)), "welcome-dark.png", dark: true)
+        try save(WelcomeMark(dark: false, size: 120, posts: 1, beam: 0.5, sky: 0, sun: 0).padding(10).background(Color.white),
+                 "welcome-building.png", dark: false)
     }
 
     static func log(_ text: String) {
@@ -124,6 +145,15 @@ enum DebugSteps {
             try? await Task.sleep(for: .seconds(Double(arg) ?? 1))
             log("localmodel: \(app.localModel.map { "\($0.status)" } ?? "none") ai=\(app.ai.availability) "
                 + "outside=\(app.modelServerOutside ?? "-") summaries=\(app.summariesMayUseModel)")
+        case "exporticon":
+            // exporticon <folder>: Lintel.iconset and a picture of each colourway (Scripts/dev/make-icon.sh),
+            // and the in-app marks rendered offscreen (no screen recording needed to look at them).
+            do {
+                let folder = URL(fileURLWithPath: arg, isDirectory: true)
+                try AppIconRenderer.exportIconSet(to: folder)
+                try renderMarks(to: folder)
+                log("exporticon: \(arg)")
+            } catch { log("exporticon: failed: \(error.localizedDescription)") }
         case "modelset":
             // modelset server <url> | model <name> | outside on|off | summaries on|off | key <key>. The key is never logged.
             guard let local = app.localModel else { log("modelset: no model server"); return }

@@ -34,12 +34,12 @@ public struct KeychainSafeStorage: SafeStorageKeyProviding {
         switch status {
         case errSecSuccess:
             if let data = out as? Data { return data }
-            throw ImportFailure(kind: .unreadable, message: "Plinth couldn't read the key that protects the saved passwords.")
+            throw ImportFailure(kind: .unreadable, message: "Lintel couldn't read the key that protects the saved passwords.")
         case errSecItemNotFound:
             throw ImportFailure(kind: .notFound, message: "The key that protects the saved passwords wasn't found in your Keychain. Open the browser once, then try again, or import a CSV export instead.")
         default:
             // errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed: the person said no, or the Keychain is locked.
-            throw ImportFailure(kind: .permissionDenied, message: "Plinth needs access to \"\(service)\" in your Keychain to read the saved passwords. Try again and choose Allow when macOS asks, or import a CSV export instead.")
+            throw ImportFailure(kind: .permissionDenied, message: "Lintel needs access to \"\(service)\" in your Keychain to read the saved passwords. Try again and choose Allow when macOS asks, or import a CSV export instead.")
         }
     }
 }
@@ -142,7 +142,7 @@ enum ChromiumPasswords {
             out.append(ImportedLogin(url: row.url, username: row.username, password: password, created: row.created, profile: row.profile))
         }
         if out.isEmpty, undecryptable > 0 {
-            throw ImportFailure(kind: .unreadable, message: "Plinth found \(undecryptable) saved password\(undecryptable == 1 ? "" : "s") in \(source.displayName) but couldn't decrypt them. They may use a newer format Plinth doesn't know yet: export them as a CSV file and import that instead.")
+            throw ImportFailure(kind: .unreadable, message: "Lintel found \(undecryptable) saved password\(undecryptable == 1 ? "" : "s") in \(source.displayName) but couldn't decrypt them. They may use a newer format Lintel doesn't know yet: export them as a CSV file and import that instead.")
         }
         return out
     }
@@ -152,7 +152,7 @@ enum ChromiumPasswords {
 
 enum FirefoxPasswords {
     static func masterPasswordMessage(_ source: ImportSource) -> String {
-        "\(source.displayName)'s saved passwords are protected by a primary password, which Plinth can't unlock. In \(source.displayName), remove the primary password under Settings > Privacy & Security, or export the logins to CSV (about:logins > ••• > Export Passwords) and import that file."
+        "\(source.displayName)'s saved passwords are protected by a primary password, which Lintel can't unlock. In \(source.displayName), remove the primary password under Settings > Privacy & Security, or export the logins to CSV (about:logins > ••• > Export Passwords) and import that file."
     }
 
     static func read(_ source: ImportSource, home: URL) throws(ImportFailure) -> [ImportedLogin] {

@@ -88,7 +88,7 @@ extension ChromiumApp {
 
         if choices.searchEngine, let found = data.searchEngine {
             settings.update { $0.searchEngine = found.engine }
-            outcome.notes.append("Plinth now searches with \(found.name).")
+            outcome.notes.append("Lintel now searches with \(found.name).")
         }
 
         if choices.signIns {
@@ -175,7 +175,7 @@ enum ArcImportCopy {
         if s.bookmarked + outcome.bookmarks > 0 { parts.append(counted(s.bookmarked + outcome.bookmarks, "bookmark")) }
         if outcome.history > 0 { parts.append(counted(outcome.history, "history entry", "history entries")) }
         if outcome.cookies > 0 { parts.append(counted(outcome.cookies, "cookie")) }
-        if parts.isEmpty { return "Nothing new to import: Plinth already has it." }
+        if parts.isEmpty { return "Nothing new to import: Lintel already has it." }
         return "Imported \(list(parts))."
     }
 
@@ -184,13 +184,13 @@ enum ArcImportCopy {
         var notes: [String] = []
         if report.spaces > 0, report.addedAnything {
             let names = list(data.spaces.map(\.name))
-            notes.append("\(names) \(report.spaces == 1 ? "is a space" : "are spaces") in Plinth now (⌃1–⌃9).")
+            notes.append("\(names) \(report.spaces == 1 ? "is a space" : "are spaces") in Lintel now (⌃1–⌃9).")
         }
         if report.bookmarked > 0 {
             notes.append("A site can be pinned once. \(counted(report.bookmarked, "other tab")) \(report.bookmarked == 1 ? "is" : "are") in Bookmarks (⌥⌘B), in \"\(ImportService.folderName(for: .arc))\", in folders like Arc's.")
         }
         if report.alreadyThere > 0 {
-            notes.append("\(counted(report.alreadyThere, "tab")) \(report.alreadyThere == 1 ? "was" : "were") already in Plinth, or listed twice in Arc.")
+            notes.append("\(counted(report.alreadyThere, "tab")) \(report.alreadyThere == 1 ? "was" : "were") already in Lintel, or listed twice in Arc.")
         }
         if report.splitViews > 0 { notes.append("Tabs from Arc's split views came over one by one.") }
         if report.notWeb > 0 {

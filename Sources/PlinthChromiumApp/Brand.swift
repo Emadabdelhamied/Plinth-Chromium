@@ -2,16 +2,23 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// Plinth's brand, as the icon and getplinth.dev show it: an arch filled with a sky (Plinth blue to
-/// peach) outlined in ink, standing on an ink plinth, on warm paper. Headings are set in Space Grotesk.
+/// Lintel's brand (a fork of Plinth Chromium, keeping Plinth's colours): a doorway of two ink posts
+/// under an ink lintel, with a sky (blue to peach) and a rising sun in the opening, on warm paper.
+/// Headings are set in Space Grotesk.
 enum Brand {
+    /// The app's name, wherever it is shown.
+    static let name = "Lintel"
+    /// Where the app comes from (shown in About and on the share card).
+    static let homePage = URL(string: "https://github.com/Emadabdelhamied/Plinth-Chromium")!
+    static let homePageText = "github.com/Emadabdelhamied/Plinth-Chromium"
+
     static let ink = Color(hex: 0x1C1C1A)
     static let paper = Color(hex: 0xF6F1E7)
     static let sand = Color(hex: 0xD9D0BC)
     static let blue = Color(hex: 0x2F5BEA)
     static let peach = Color(hex: 0xFFC9A3)
 
-    /// The sky in the arch: Plinth blue at the top, warming to peach at the horizon.
+    /// The sky in the doorway: blue at the top, warming to peach at the horizon.
     static let sky = LinearGradient(colors: [blue, peach], startPoint: .top, endPoint: .bottom)
     /// The same sky laid sideways, for progress lines.
     static let skyAcross = LinearGradient(colors: [blue, Color(hex: 0x8D86D9), peach], startPoint: .leading, endPoint: .trailing)
@@ -44,41 +51,52 @@ extension Color {
     }
 }
 
-/// The Plinth mark: the arch with its sky, standing on the plinth. `tile` draws the paper app-icon tile behind it.
-struct PlinthMarkView: View {
+/// The mark's geometry, on the icon's 280-unit grid (y down). One source for the app icon
+/// (`AppIconRenderer`), the small marks (`LintelMarkView`) and the welcome guide (`WelcomeMark`).
+enum LintelMark {
+    static let grid: CGFloat = 280
+    /// The lintel: the beam across the top, wider than the doorway.
+    static let beam = CGRect(x: 52, y: 72, width: 176, height: 28)
+    static let leftPost = CGRect(x: 76, y: 100, width: 24, height: 116)
+    static let rightPost = CGRect(x: 180, y: 100, width: 24, height: 116)
+    /// The doorway between the posts, where the sky shows.
+    static let opening = CGRect(x: 100, y: 100, width: 80, height: 116)
+    /// The sun, low in the doorway; the opening clips it, so it is rising.
+    static let sun = CGRect(x: 118, y: 184, width: 44, height: 44)
+    static let beamCorner: CGFloat = 5
+    static let postCorner: CGFloat = 3
+    /// The app-icon tile and its corner.
+    static let tileCorner: CGFloat = 64
+
+    /// `rect` on a grid drawn `side` points wide.
+    static func scaled(_ rect: CGRect, _ side: CGFloat) -> CGRect {
+        let k = side / grid
+        return CGRect(x: rect.minX * k, y: rect.minY * k, width: rect.width * k, height: rect.height * k)
+    }
+}
+
+/// The Lintel mark: two posts under a lintel, with the sky in the doorway. `tile` draws the paper
+/// app-icon tile behind it.
+struct LintelMarkView: View {
     var size: CGFloat
     var tile = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let k = size / 280
-        // On a dark surface without the tile, the ink outline would vanish: draw it in paper instead.
+        let k = size / LintelMark.grid
+        // On a dark surface without the tile, the ink posts would vanish: draw them in paper instead.
         let line = tile || scheme == .light ? Brand.ink : Brand.paper
-        ZStack {
+        ZStack(alignment: .topLeading) {
             if tile {
                 RoundedRectangle(cornerRadius: 62 * k, style: .continuous).fill(Brand.paper)
                 RoundedRectangle(cornerRadius: 62 * k, style: .continuous).strokeBorder(Brand.sand, lineWidth: 8 * k)
             }
-            Arch().fill(Brand.sky)
-            Arch().stroke(line, style: StrokeStyle(lineWidth: 18 * k, lineJoin: .round))
-            Path(roundedRect: CGRect(x: 48 * k, y: 194 * k, width: 184 * k, height: 38 * k), cornerRadius: 6 * k).fill(line)
+            Path(LintelMark.scaled(LintelMark.opening, size)).fill(Brand.sky)
+            Path(roundedRect: LintelMark.scaled(LintelMark.leftPost, size), cornerRadius: LintelMark.postCorner * k).fill(line)
+            Path(roundedRect: LintelMark.scaled(LintelMark.rightPost, size), cornerRadius: LintelMark.postCorner * k).fill(line)
+            Path(roundedRect: LintelMark.scaled(LintelMark.beam, size), cornerRadius: LintelMark.beamCorner * k).fill(line)
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("Plinth")
-    }
-
-    /// The arch from the icon, in its 280-unit grid.
-    private struct Arch: Shape {
-        func path(in r: CGRect) -> Path {
-            let k = r.width / 280
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * k, y: r.minY + y * k) }
-            var p = Path()
-            p.move(to: pt(84, 196))
-            p.addLine(to: pt(84, 112))
-            p.addArc(center: pt(140, 112), radius: 56 * k, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-            p.addLine(to: pt(196, 196))
-            p.closeSubpath()
-            return p
-        }
+        .accessibilityLabel(Brand.name)
     }
 }

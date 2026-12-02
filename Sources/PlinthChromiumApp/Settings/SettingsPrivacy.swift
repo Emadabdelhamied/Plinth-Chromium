@@ -17,7 +17,7 @@ struct PrivacySettingsView: View {
             SettingsCard(heading: "Protection") {
                 SettingsToggleRow(title: "Block third-party cookies", caption: "Stops sites from following you across other sites. Some embedded logins may need it off.", isOn: settings.binding(\.blockThirdPartyCookies))
                 SettingsDivider()
-                SettingsToggleRow(title: "Always use HTTPS", caption: "Upgrades http links to https. If a site has no secure version, Plinth asks before opening it unsecured.", isOn: settings.binding(\.httpsOnly))
+                SettingsToggleRow(title: "Always use HTTPS", caption: "Upgrades http links to https. If a site has no secure version, Lintel asks before opening it unsecured.", isOn: settings.binding(\.httpsOnly))
                 SettingsDivider()
                 SettingsToggleRow(title: "Send Global Privacy Control", caption: "Tells sites you don't want your data sold or shared.", isOn: settings.binding(\.globalPrivacyControl))
             }
@@ -27,7 +27,7 @@ struct PrivacySettingsView: View {
             }
 
             SettingsCard(heading: "History") {
-                SettingsRow(title: "Time range", caption: "Pages Plinth remembers for History (⌘Y) and search. With iCloud sync on, they are cleared on your other devices too.") {
+                SettingsRow(title: "Time range", caption: "Pages Lintel remembers for History (⌘Y) and search. With iCloud sync on, they are cleared on your other devices too.") {
                     SettingsMenuPicker(label: "Time range", options: ClearRange.allCases.map { ($0, $0.displayName) }, selection: $range)
                 }
                 SettingsDivider()
@@ -57,7 +57,7 @@ struct PrivacySettingsView: View {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Clear history?"
-        alert.informativeText = "This removes the pages you visited \(range == .allTime ? "of all time" : range.displayName.lowercased()) from Plinth's history\(app.sync != nil ? ", here and on your other devices" : ""). This can't be undone."
+        alert.informativeText = "This removes the pages you visited \(range == .allTime ? "of all time" : range.displayName.lowercased()) from Lintel's history\(app.sync != nil ? ", here and on your other devices" : ""). This can't be undone."
         let clear = alert.addButton(withTitle: "Clear History")
         clear.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")

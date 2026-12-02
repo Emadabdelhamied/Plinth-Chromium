@@ -547,7 +547,7 @@ final class ExtensionsController: NSObject, PCEFBrowserDelegate {
         if !confirmed {
             let alert = NSAlert()
             alert.messageText = "Remove “\(item.name)”?"
-            alert.informativeText = "Its settings and the data it saved in Plinth are deleted."
+            alert.informativeText = "Its settings and the data it saved in Lintel are deleted."
             if let file = item.iconFile, let image = NSImage(contentsOf: file) { alert.icon = image }
             alert.addButton(withTitle: "Remove").hasDestructiveAction = true
             alert.addButton(withTitle: "Cancel")

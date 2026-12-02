@@ -30,7 +30,7 @@ extension ExtensionsController {
             ExtensionMenuEntry(title: item.isEnabled ? "Turn Off" : "Turn On", isEnabled: item.canModify, startsGroup: true) {
                 self.setEnabled(item.id, !item.isEnabled, in: window)
             },
-            ExtensionMenuEntry(title: "Remove from Plinth…", isEnabled: item.canModify) { self.remove(item.id, in: window) },
+            ExtensionMenuEntry(title: "Remove from Lintel…", isEnabled: item.canModify) { self.remove(item.id, in: window) },
             ExtensionMenuEntry(title: "Manage Extensions", startsGroup: true) { self.app.menuManageExtensions(nil) },
         ]
     }
@@ -314,7 +314,7 @@ struct ExtensionsMenu: View {
             if state == nil {
                 note("Extensions are off in private windows.")
             } else if items.isEmpty {
-                note("No extensions yet. Chrome Web Store extensions work in Plinth.")
+                note("No extensions yet. Chrome Web Store extensions work in Lintel.")
             }
             if items.count > 9 {
                 ScrollView { rows(on, off, state) }.frame(height: 360)

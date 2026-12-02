@@ -15,7 +15,7 @@ struct PasswordsSettingsView: View {
     private var controller: PasswordsController { app.passwords }
 
     var body: some View {
-        SettingsPage(title: "Passwords", subtitle: "Plinth keeps logins in your Mac's Keychain and fills them only on the exact site they were saved for. Chromium's own password manager is off, so only Plinth offers to save.") {
+        SettingsPage(title: "Passwords", subtitle: "Lintel keeps logins in your Mac's Keychain and fills them only on the exact site they were saved for. Chromium's own password manager is off, so only Lintel offers to save.") {
             savingCard
             if !app.store.profiles.isEmpty { profileCard }
             ApplePasswordsCard(app: app)
@@ -29,7 +29,7 @@ struct PasswordsSettingsView: View {
 
     private var savingCard: some View {
         SettingsCard(heading: "Saving") {
-            SettingsToggleRow(title: "Offer to save passwords", caption: "After you sign in, Plinth asks whether to keep the login.",
+            SettingsToggleRow(title: "Offer to save passwords", caption: "After you sign in, Lintel asks whether to keep the login.",
                               isOn: Binding(get: { controller.preferences.offerToSave }, set: { controller.preferences.setOfferToSave($0) }))
             ForEach(controller.preferences.neverSave, id: \.self) { origin in
                 SettingsDivider()
@@ -165,7 +165,7 @@ private struct PasswordRow: View {
         do {
             if let value = try controller.vault.password(for: login.key) { return value }
             problem = "That password is no longer in the Keychain."
-        } catch { problem = "Plinth couldn't read the Keychain right now." }
+        } catch { problem = "Lintel couldn't read the Keychain right now." }
         return nil
     }
 
@@ -198,7 +198,7 @@ private struct PasswordRow: View {
 
     private func delete() {
         do { try controller.vault.delete(login.key); controller.model.reload() }
-        catch { problem = "Plinth couldn't delete that login." }
+        catch { problem = "Lintel couldn't delete that login." }
     }
 }
 
@@ -286,7 +286,7 @@ private struct PasswordEditor: View {
             else if (try controller.vault.password(for: login.key)) != nil { error = "A password for that user on that site is already saved. Edit it instead."; return }
             else { try controller.vault.save(login) }
             done(.saved)
-        } catch { done(.failed("Plinth couldn't save to the Keychain.")) }
+        } catch { done(.failed("Lintel couldn't save to the Keychain.")) }
     }
 }
 
@@ -322,7 +322,7 @@ private struct PasswordImportCards: View {
                 SettingsNote(text: "No other browsers were found on this Mac. A CSV export from any browser or password manager still works.")
             }
             SettingsDivider()
-            SettingsRow(title: "CSV file", caption: "An export from Safari or the Passwords app, Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium, Firefox, Zen, 1Password or Bitwarden. Plinth reads each one's columns. Delete the file afterwards: it holds your passwords as plain text.") {
+            SettingsRow(title: "CSV file", caption: "An export from Safari or the Passwords app, Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium, Firefox, Zen, 1Password or Bitwarden. Lintel reads each one's columns. Delete the file afterwards: it holds your passwords as plain text.") {
                 SettingsButton(title: "Choose File…") { chooseCSV() }.disabled(running != nil || csvRunning)
             }
             if let result { SettingsDivider(); SettingsNote(text: result, tone: .good) }
@@ -341,7 +341,7 @@ private struct PasswordImportCards: View {
         switch source.family {
         case .chromium:
             let item = source.safeStorageItem?.service ?? "\(source.displayName) Safe Storage"
-            return "Import reads \(source.displayName)'s saved passwords directly. macOS will ask to let Plinth use “\(item)” from your Keychain: choose Allow, or use a CSV export instead."
+            return "Import reads \(source.displayName)'s saved passwords directly. macOS will ask to let Lintel use “\(item)” from your Keychain: choose Allow, or use a CSV export instead."
         case .firefox: return "Import reads \(source.displayName)'s saved passwords directly when it has no primary password; otherwise export a CSV."
         case .safari: return "Safari's passwords are in Apple Passwords, which other apps can't read. Export them as a CSV file."
         }
@@ -405,7 +405,7 @@ private struct PasswordImportCards: View {
 
     private func importCSV(_ url: URL) {
         result = nil; failure = nil; csvError = nil
-        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { csvError = "Plinth couldn't read that file."; return }
+        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { csvError = "Lintel couldn't read that file."; return }
         do {
             let parsed = try PasswordCSV.parse(text)
             let merged = app.passwords.vault.merge(parsed.logins)
@@ -435,9 +435,9 @@ private struct ApplePasswordsCard: View {
 
     var body: some View {
         SettingsCard(heading: "Apple Passwords") {
-            SettingsNote(text: "macOS doesn't let other browsers read Apple Passwords or save into it directly, so Plinth keeps its own logins and moves them across when you ask. Nothing is shared in the background.")
+            SettingsNote(text: "macOS doesn't let other browsers read Apple Passwords or save into it directly, so Lintel keeps its own logins and moves them across when you ask. Nothing is shared in the background.")
             SettingsDivider()
-            SettingsRow(title: "Bring them into Plinth", caption: "In the Passwords app choose File ▸ Export All Passwords, then pick that file here.") {
+            SettingsRow(title: "Bring them into Lintel", caption: "In the Passwords app choose File ▸ Export All Passwords, then pick that file here.") {
                 HStack(spacing: 8) {
                     SettingsButton(title: "Open Passwords") { controller.openApplePasswords() }
                     SettingsButton(title: "Import…") { chooseImport() }.disabled(busy)
@@ -445,7 +445,7 @@ private struct ApplePasswordsCard: View {
             }
             SettingsToggleRow(title: "Move the file to the Trash afterwards", caption: "The export holds your passwords as plain text.", isOn: $trashAfterImport)
             SettingsDivider()
-            SettingsRow(title: "Add Plinth's logins to Apple Passwords", caption: waitingCaption) {
+            SettingsRow(title: "Add Lintel's logins to Apple Passwords", caption: waitingCaption) {
                 SettingsButton(title: "Export…") { exportFile() }.disabled(busy || waiting.isEmpty)
             }
             SettingsDivider()
@@ -455,9 +455,9 @@ private struct ApplePasswordsCard: View {
     }
 
     private var waitingCaption: String {
-        controller.model.logins.isEmpty ? "Nothing saved in Plinth yet."
-            : waiting.isEmpty ? "Everything Plinth has saved is already in Apple Passwords, as far as Plinth knows."
-            : "\(waiting.count) login\(waiting.count == 1 ? "" : "s") saved in Plinth \(waiting.count == 1 ? "isn't" : "aren't") in Apple Passwords yet."
+        controller.model.logins.isEmpty ? "Nothing saved in Lintel yet."
+            : waiting.isEmpty ? "Everything Lintel has saved is already in Apple Passwords, as far as Lintel knows."
+            : "\(waiting.count) login\(waiting.count == 1 ? "" : "s") saved in Lintel \(waiting.count == 1 ? "isn't" : "aren't") in Apple Passwords yet."
     }
 
     private func show(_ outcome: PasswordsController.AppleSend, verb: String) {
@@ -471,7 +471,7 @@ private struct ApplePasswordsCard: View {
 
     private func exportFile() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Plinth passwords.csv"
+        panel.nameFieldStringValue = "Lintel passwords.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.message = "This file holds your passwords as plain text. Import it in the Passwords app, then delete it."
         let apply: (NSApplication.ModalResponse) -> Void = { response in

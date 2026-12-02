@@ -227,7 +227,7 @@ struct SidebarView: View {
     private var header: some View {
         HStack(spacing: 0) {
             if leavesRoomForTrafficLights { Spacer().frame(width: Self.trafficLightsWidth) }
-            PlinthMarkView(size: 20).opacity(0.9).help("Plinth")
+            LintelMarkView(size: 20).opacity(0.9).help("Lintel")
             Spacer()
             iconButton("chevron.left", help: "Back (⌘[)", enabled: nav.canGoBack) { onAction(.goBack) }
             iconButton("chevron.right", help: "Forward (⌘])", enabled: nav.canGoForward) { onAction(.goForward) }
@@ -1009,8 +1009,8 @@ struct PinDragItem: Codable, Transferable {
 }
 
 extension UTType {
-    static let plinthSite = UTType(exportedAs: "dev.getplinth.chromium.site")
-    static let plinthPin = UTType(exportedAs: "dev.getplinth.chromium.pin")
+    static let plinthSite = UTType(exportedAs: "io.github.emadabdelhamied.lintel.site")
+    static let plinthPin = UTType(exportedAs: "io.github.emadabdelhamied.lintel.pin")
 }
 
 /// "Group YouTube & Google?" sized for the sidebar column: the question wraps over two lines and the

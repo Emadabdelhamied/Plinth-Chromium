@@ -145,7 +145,7 @@ extension ChromiumApp {
             hasBookmarks: !(bookmarks?.bookmarks.isEmpty ?? true),
             syncIsOn: sync != nil)
         for event in LoyaltyEarning.tickEvents(snapshot) { earn(event) }
-        announceLevelUpIfPossible()   // a level reached before Plinth was active waits for the next tick
+        announceLevelUpIfPossible()   // a level reached before Lintel was active waits for the next tick
     }
 
     /// Shows the level-up card if a level is waiting and this is a moment to show it: Plinth active,

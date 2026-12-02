@@ -88,7 +88,7 @@ which closes them and opens their address as a Plinth page.
 
 ## Profile and session
 
-Plinth's state lives in `~/Library/Application Support/Plinth Chromium/state.json` (the shared store's
+Lintel's state lives in `~/Library/Application Support/Lintel/state.json` (the shared store's
 format); Chromium's profile is in `…/Chromium`. Chromium's own `Sessions` folder is cleared at launch
 so it never reopens its windows behind Plinth's. Private windows get an in-memory CEF request context
 each, dropped when the window closes.
@@ -111,7 +111,7 @@ tabs, folders), profiles, extensions and search engine. `ArcSidebarImport` walks
 through the `ArcDestination` protocol (`ArcDestination.swift`); today's implementation puts everything on
 the one bar. Optionally, cookies are decrypted with Arc's Keychain key and stored through CEF.
 
-Passwords are Plinth's own (`PlinthPasswords`, Keychain service `app.plinth.chromium.passwords`);
+Passwords are Plinth's own (`PlinthPasswords`, Keychain service `io.github.emadabdelhamied.lintel.passwords`);
 Chromium's password manager is switched off. The Mac's page script is adapted in
 `ChromiumPasswordScript`: the renderer helper runs it in each http(s) frame when the frame's script
 context is created, gives it a private `post` (a V8 function that sends a process message) and keeps the
@@ -164,7 +164,7 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   picture a hidden page, so the page on screen is pictured shortly after it's shown or finishes loading
   (Snapshots.swift). A page that was never on screen has no snapshot.
 - **No Chromium sandbox** (`no_sandbox`). Releases (`Scripts/release.sh`) are Developer ID signed with the
-  hardened runtime, notarized, and update with Sparkle from the public repo brandonzalcman/plinth-chromium-releases.
+  hardened runtime, notarized, and update with Sparkle from this repo's releases (Emadabdelhamied/Plinth-Chromium), one feed per processor.
 - On-device AI (Foundation Models, as on the Mac) drives semantic history and the resume card's summary.
   Semantic history needs only NaturalLanguage's sentence embedder, so it also works where Apple's model can't
   run (Intel Macs, or Apple Intelligence off). There, Ask and the summaries use a model server that speaks

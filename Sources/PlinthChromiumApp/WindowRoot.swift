@@ -159,8 +159,8 @@ struct EmptyWindow: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            PlinthMarkView(size: 72)
-            Text("Plinth").font(Brand.display(34)).foregroundStyle(palette.primary)
+            LintelMarkView(size: 72)
+            Text("Lintel").font(Brand.display(34)).foregroundStyle(palette.primary)
             Button { controller.openCommandBar(newPage: true) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold))
@@ -190,7 +190,7 @@ struct TopStrip: View {
     var body: some View {
         HStack {
             Spacer().frame(width: 76)   // traffic lights
-            PlinthMarkView(size: 18).opacity(0.9).help("Plinth")
+            LintelMarkView(size: 18).opacity(0.9).help("Lintel")
             if !controller.isPrivate {
                 DockSpaceSwitcher(app: app, window: controller.windowID, palette: palette).padding(.leading, 8)
             }
@@ -523,7 +523,7 @@ struct OverlayRoot: View {
                 // "Put away" notice, near the shelf it points to.
                 if let notice = chrome.notice {
                     HStack(spacing: 8) {
-                        PlinthMarkView(size: 18)
+                        LintelMarkView(size: 18)
                         Text(notice).font(Brand.display(13, weight: .medium)).lineLimit(1)
                     }
                     .padding(.horizontal, 14).frame(height: 34)

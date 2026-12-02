@@ -1,21 +1,21 @@
 #!/bin/zsh
-# Builds a release of Plinth Chromium for one processor: Developer ID signing with the hardened runtime →
+# Builds a release of Lintel for one processor: Developer ID signing with the hardened runtime →
 # DMG → notarization → Sparkle appcast. The DMGs and feeds are published in the public releases repo
-# (RELEASES_REPO, by default brandonzalcman/plinth-chromium-releases), which holds only releases and feeds.
+# (RELEASES_REPO, by default Emadabdelhamied/Plinth-Chromium, this app's own repo).
 #
 #   Scripts/release.sh 0.1.0                 (this Mac's processor)
 #   ARCH=x86_64 Scripts/release.sh 0.1.0     (Intel; ARCH=arm64 for Apple silicon)
 #
 # Output, in build/release:
-#   Apple silicon: Plinth-Chromium-<version>.dmg and appcast.xml
-#   Intel:         Plinth-Chromium-<version>-Intel.dmg and appcast-intel.xml
+#   Apple silicon: Lintel-<version>.dmg and appcast.xml
+#   Intel:         Lintel-<version>-Intel.dmg and appcast-intel.xml
 # Each processor's app checks its own feed, so an Intel Mac is never offered an Apple silicon build.
 # Run it once per processor (one run leaves the other's files alone) and upload all four files to the
 # same release, v<version>.
 #
 # Needs, once:
 #   - a "Developer ID Application" certificate in your keychain
-#   - a notary profile: xcrun notarytool store-credentials plinth-notary …  (NOTARY_PROFILE to use another)
+#   - a notary profile: xcrun notarytool store-credentials lintel-notary …  (NOTARY_PROFILE to use another)
 #   - Sparkle's EdDSA private key in your login keychain (the Mac app's; generate_keys put it there)
 # Optional:
 #   BUILD_NUMBER    defaults to the number of commits, which always increases
@@ -30,22 +30,21 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 VERSION="${1:?usage: Scripts/release.sh <version, e.g. 0.1.0>}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Bad version '$VERSION'" >&2; exit 64; }
 BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD)}"
-NOTARY_PROFILE="${NOTARY_PROFILE:-plinth-notary}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-lintel-notary}"
 ARCH="${ARCH:-$(uname -m)}"
-# Apple silicon keeps the names every earlier release used (installed apps check appcast.xml); Intel
-# has its own DMG name and feed.
+# Each processor has its own DMG name and feed, so an app only ever updates to a build for its processor.
 case "$ARCH" in
-    arm64)  DMG_NAME="Plinth-Chromium-$VERSION.dmg";       FEED_NAME="appcast.xml";       VOLUME="Plinth Chromium $VERSION" ;;
-    x86_64) DMG_NAME="Plinth-Chromium-$VERSION-Intel.dmg"; FEED_NAME="appcast-intel.xml"; VOLUME="Plinth Chromium $VERSION (Intel)" ;;
+    arm64)  DMG_NAME="Lintel-$VERSION.dmg";       FEED_NAME="appcast.xml";       VOLUME="Lintel $VERSION" ;;
+    x86_64) DMG_NAME="Lintel-$VERSION-Intel.dmg"; FEED_NAME="appcast-intel.xml"; VOLUME="Lintel $VERSION (Intel)" ;;
     *) echo "Unknown ARCH '$ARCH': use arm64 (Apple silicon) or x86_64 (Intel)." >&2; exit 64 ;;
 esac
-RELEASES_REPO="${RELEASES_REPO:-brandonzalcman/plinth-chromium-releases}"
+RELEASES_REPO="${RELEASES_REPO:-Emadabdelhamied/Plinth-Chromium}"
 RELEASES="https://github.com/$RELEASES_REPO/releases"
 FEED_URL="$RELEASES/latest/download/$FEED_NAME"
 OUT="build/release"
 # This processor's app and working files, apart from the other processor's.
 WORK="$OUT/$ARCH"
-NAME="Plinth Chromium"
+NAME="Lintel"
 DMG="$OUT/$DMG_NAME"
 FEED="$OUT/$FEED_NAME"
 
@@ -69,7 +68,7 @@ fi
 rm -rf "$WORK" "$DMG" "$FEED"
 mkdir -p "$WORK"
 
-step "Building and signing Plinth Chromium $VERSION ($BUILD_NUMBER) for $ARCH"
+step "Building and signing Lintel $VERSION ($BUILD_NUMBER) for $ARCH"
 OUT_DIR="$WORK" ARCH="$ARCH" VERSION="$VERSION" BUILD_NUMBER="$BUILD_NUMBER" \
     SPARKLE_PUBLIC_KEY="$PUBLIC_KEY" SPARKLE_FEED_URL="$FEED_URL" \
     Scripts/bundle.sh release --sign "$IDENTITY" --hardened >/dev/null
@@ -120,9 +119,9 @@ cat > "$FEED" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Plinth Chromium</title>
+    <title>Lintel</title>
     <item>
-      <title>Plinth Chromium $VERSION</title>
+      <title>Lintel $VERSION</title>
       <pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>
       <sparkle:version>$BUILD_NUMBER</sparkle:version>
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>

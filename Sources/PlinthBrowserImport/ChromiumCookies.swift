@@ -121,7 +121,7 @@ enum ChromiumCookies {
             out.cookies.append(cookie)
         }
         if out.cookies.isEmpty, out.undecryptable > 0 {
-            throw ImportFailure(kind: .unreadable, message: "Plinth found cookies in \(source.displayName) but couldn't decrypt them.")
+            throw ImportFailure(kind: .unreadable, message: "Lintel found cookies in \(source.displayName) but couldn't decrypt them.")
         }
         return out
     }

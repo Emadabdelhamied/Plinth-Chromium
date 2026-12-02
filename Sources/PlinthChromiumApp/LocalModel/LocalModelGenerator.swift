@@ -108,7 +108,7 @@ enum LocalModelStatus: Equatable, Sendable {
         case .chooseModel(let address): "Choose which model to use at \(address), in Settings → On-device AI."
         case .noServer(let address):
             "To use a local model instead, install Ollama and run “ollama pull \(LocalModelSettings.suggestedModel)” (or start llama.cpp’s server or LM Studio) at \(address), then try again."
-        case .unreachable(let address): "Plinth can’t reach \(address). Check the internet connection and try again."
+        case .unreachable(let address): "Lintel can’t reach \(address). Check the internet connection and try again."
         case .notAModelServer(let address): "The server at \(address) doesn’t answer like a model server (it needs the OpenAI chat API)."
         case .noModels(let address):
             "The model server at \(address) has no models yet. Run “ollama pull \(LocalModelSettings.suggestedModel)”, for example."

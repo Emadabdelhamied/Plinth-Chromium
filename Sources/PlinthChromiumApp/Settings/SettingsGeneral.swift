@@ -42,8 +42,8 @@ struct GeneralSettingsView: View {
     var body: some View {
         SettingsPage(title: "General") {
             SettingsCard(heading: "Default browser") {
-                SettingsRow(title: isDefault ? "Plinth is your default browser" : "Plinth isn't your default browser",
-                            caption: isDefault ? "Links from other apps open in Plinth." : "Links from other apps open in another browser.") {
+                SettingsRow(title: isDefault ? "Lintel is your default browser" : "Lintel isn't your default browser",
+                            caption: isDefault ? "Links from other apps open in Lintel." : "Links from other apps open in another browser.") {
                     if isDefault {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(t.accentText)
                             .accessibilityLabel("Default browser")
@@ -75,11 +75,11 @@ struct GeneralSettingsView: View {
     @ViewBuilder private var customMessage: some View {
         let trimmed = customDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            SettingsNote(text: "Enter a search URL. Until then Plinth keeps using \(describe(savedEngine)).", tone: .warning)
+            SettingsNote(text: "Enter a search URL. Until then Lintel keeps using \(describe(savedEngine)).", tone: .warning)
         } else if !trimmed.contains("%s") {
-            SettingsNote(text: "The URL needs %s where the search words go. Plinth is still using \(describe(savedEngine)).", tone: .warning)
+            SettingsNote(text: "The URL needs %s where the search words go. Lintel is still using \(describe(savedEngine)).", tone: .warning)
         } else if !draftValid {
-            SettingsNote(text: "That isn't a valid web address (it must start with http:// or https:// and have no spaces). Plinth is still using \(describe(savedEngine)).", tone: .error)
+            SettingsNote(text: "That isn't a valid web address (it must start with http:// or https:// and have no spaces). Lintel is still using \(describe(savedEngine)).", tone: .error)
         } else {
             SettingsNote(text: "Saved. Searches go to this address.", tone: .good)
         }

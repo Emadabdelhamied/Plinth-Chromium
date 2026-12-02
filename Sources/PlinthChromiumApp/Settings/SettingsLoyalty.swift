@@ -23,7 +23,7 @@ struct LoyaltySettingsView: View {
         let _ = loyalty.model.revision
         let engine = loyalty.engine
         let totals = engine.totals
-        SettingsPage(title: "Points & Levels", subtitle: "Plinth gives points for using it. They stay on this Mac.") {
+        SettingsPage(title: "Points & Levels", subtitle: "Lintel gives points for using it. They stay on this Mac.") {
             if engine.isEnabled {
                 SettingsCard(heading: "Your level") {
                     HStack(spacing: 16) {
@@ -78,7 +78,7 @@ struct LoyaltySettingsView: View {
                 }
 
                 SettingsCard(heading: "How to earn") {
-                    SettingsNote(text: "Using Plinth each day: 10 points, plus a little more for each day in a row. Sharing the Plinth card: 15 points, up to 3 a day. Trying pins and split view for the first time: 25 each.")
+                    SettingsNote(text: "Using Lintel each day: 10 points, plus a little more for each day in a row. Sharing the Lintel card: 15 points, up to 3 a day. Trying pins and split view for the first time: 25 each.")
                 }
             }
 

@@ -10,7 +10,7 @@ struct StartupSettingsView: View {
     var body: some View {
         let isHomepage = settings.value.newPage == .homepage
         SettingsPage(title: "Startup & Pages") {
-            SettingsCard(heading: "When Plinth opens") {
+            SettingsCard(heading: "When Lintel opens") {
                 SettingsRow(title: "Start with", caption: settings.value.startup == .restoreLastSession
                             ? "Your windows and pages come back as you left them."
                             : "Open pages go to the shelf and you start with an empty window.") {

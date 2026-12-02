@@ -113,8 +113,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         // Test profiles (PLINTH_STORAGE) skip the Keychain prompt for Chromium's cookie key.
         guard PCEFRuntime.start(withCachePath: cefRoot, mockKeychain: env["PLINTH_STORAGE"] != nil) else {
             let alert = NSAlert()
-            alert.messageText = "Plinth couldn’t start Chromium."
-            alert.informativeText = "The Chromium Embedded Framework is missing or damaged. Reinstall Plinth."
+            alert.messageText = "Lintel couldn’t start Chromium."
+            alert.informativeText = "The Chromium Embedded Framework is missing or damaged. Reinstall Lintel."
             alert.runModal()
             exit(1)
         }
@@ -137,7 +137,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     static func storageDirectory(_ env: [String: String]) -> URL {
         if let path = env["PLINTH_STORAGE"] { return URL(fileURLWithPath: path, isDirectory: true) }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Plinth Chromium", isDirectory: true)
+            .appendingPathComponent(Brand.name, isDirectory: true)
     }
 
     init(storage: URL) {

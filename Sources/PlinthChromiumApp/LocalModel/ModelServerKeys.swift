@@ -12,7 +12,7 @@ protocol ModelServerKeyStoring: AnyObject {
 /// The keys in the login Keychain, as generic passwords under their own service.
 @MainActor
 final class KeychainModelServerKeys: ModelServerKeyStoring {
-    static let service = "app.plinth.chromium.model-servers"
+    static let service = "io.github.emadabdelhamied.lintel.model-servers"
 
     private func query(_ host: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -35,7 +35,7 @@ final class KeychainModelServerKeys: ModelServerKeyStoring {
         var q = query(host)
         q[kSecValueData as String] = Data(key.utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-        q[kSecAttrLabel as String] = "Plinth Chromium: model server API key (\(host))"
+        q[kSecAttrLabel as String] = "\(Brand.name): model server API key (\(host))"
         SecItemAdd(q as CFDictionary, nil)
     }
 }

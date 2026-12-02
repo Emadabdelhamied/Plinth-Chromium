@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Plinth Chromium doesn't work as expected
+about: Something in Lintel doesn't work as expected
 labels: bug
 ---
 
@@ -13,7 +13,7 @@ labels: bug
 2.
 
 **Environment**
-- Plinth Chromium version (Plinth > About Plinth):
+- Lintel version (Lintel > About Lintel):
 - macOS version:
 - Mac (model, and Apple silicon or Intel):
 - Layout (dock or sidebar):
