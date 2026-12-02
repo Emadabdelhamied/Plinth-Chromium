@@ -40,7 +40,10 @@ let package = Package(
             cxxSettings: cefHeaders + [.unsafeFlags(["-fobjc-arc"])],
             linkerSettings: [.linkedFramework("AppKit")]
         ),
-        .executableTarget(name: "PlinthChromiumHelper", dependencies: ["CEFWrapper"], cxxSettings: cefHeaders),
+        // Built as Objective-C++ with ARC, so clang wraps its global initializers in an autorelease pool:
+        // link the Objective-C runtime explicitly (an Intel build doesn't pick it up on its own).
+        .executableTarget(name: "PlinthChromiumHelper", dependencies: ["CEFWrapper"], cxxSettings: cefHeaders,
+                          linkerSettings: [.linkedLibrary("objc")]),
 
         // Pure logic for the vertical sidebar (sections, rows, rail). No AppKit.
         .target(name: "PlinthSidebar", dependencies: [.product(name: "PlinthCore", package: "Plinth")]),
