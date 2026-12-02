@@ -1,4 +1,5 @@
 import SwiftUI
+import PlinthModel
 import PlinthSettings
 
 /// On-device AI, as in the Mac app: the master switch, "By meaning" search and page summaries.
@@ -26,9 +27,17 @@ struct AISettingsView: View {
     }
 
     private var availabilityText: String {
-        switch app.ai.availability {
+        Self.availabilityText(app.ai.availability, canSearchByMeaning: app.ai.canSearchByMeaning)
+    }
+
+    /// The master switch's caption. Without the language model (no Apple Intelligence, as on an Intel
+    /// Mac) search by meaning still works, so the caption says which features do.
+    static func availabilityText(_ availability: AIAvailability, canSearchByMeaning: Bool) -> String {
+        switch availability {
         case .available: "Ready on this Mac."
         case .turnedOff: "Off. Page summaries and meaning search are unavailable."
+        case .unavailable(let reason) where canSearchByMeaning:
+            "Search by meaning works on this Mac. Ask and page summaries don’t: \(reason)"
         case .unavailable(let reason): "Not available on this Mac right now: \(reason)"
         }
     }

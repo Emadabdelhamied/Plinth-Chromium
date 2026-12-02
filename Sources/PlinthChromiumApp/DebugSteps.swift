@@ -180,7 +180,7 @@ enum DebugSteps {
                 store.recordDwell(page, seconds: Double(arg) ?? 40)
                 app.indexForMeaningIfNeeded(page)
             }
-            log("dwell: ai=\(app.ai.availability) indexed=\(app.indexedHistory.count)")
+            log("dwell: ai=\(app.ai.availability) meaning=\(app.ai.canSearchByMeaning) indexed=\(app.indexedHistory.count)")
         case "meaning":
             let raw = await app.ai.semanticSearch(arg, limit: 8)
             log("raw '\(arg)': " + raw.map { "\($0.title)=\(String(format: "%.2f", $0.score))" }.joined(separator: ", "))
