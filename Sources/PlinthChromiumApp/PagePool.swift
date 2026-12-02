@@ -43,6 +43,8 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
     private var closing = Set<ObjectIdentifier>()
     /// Load progress per page, 0...1, while loading.
     private(set) var progress: [PageID: Double] = [:]
+    /// Where a discarded page opens when it is next shown, instead of its last address (a pin's home).
+    private(set) var reopenAt: [PageID: URL] = [:]
 
     init(siteKey: @escaping (URL) -> SiteKey) { self.siteKey = siteKey }
 
@@ -64,9 +66,17 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
             }
             adopted.close()
         }
-        let b = PCEFBrowser(url: page.url.absoluteString, profile: profile, delegate: self)
+        let url = reopenAt.removeValue(forKey: page.id) ?? page.url
+        let b = PCEFBrowser(url: url.absoluteString, profile: profile, delegate: self)
         register(b, as: page.id)
         return b
+    }
+
+    /// Unloads a page that stays in the store (a pin's "Close Tab"): its browser goes, and the page
+    /// opens at `url` the next time it is shown. The store isn't told, so the page and its place stay.
+    func discard(_ id: PageID, reopeningAt url: URL) {
+        close(id)
+        reopenAt[id] = url
     }
 
     private func register(_ b: PCEFBrowser, as id: PageID) {

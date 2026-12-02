@@ -54,6 +54,20 @@ struct GeneralSettingsView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in isDefault = DefaultBrowser.isDefault() }
 
+            SettingsCard(heading: "Quitting") {
+                SettingsToggleRow(title: "Quit when you close the last window",
+                                  caption: "The last window's close button quits Lintel instead of leaving it open with no window. Your pages come back next time, as with ⌘Q.",
+                                  isOn: Binding(get: { app.prefs.value.quitWhenLastWindowCloses },
+                                                set: { on in app.prefs.update { $0.quitWhenLastWindowCloses = on } }))
+                SettingsDivider()
+                SettingsToggleRow(title: "Hold ⌘Q to quit",
+                                  caption: app.prefs.value.warnBeforeQuitting
+                                      ? "Hold ⌘Q for a moment to quit, so a stray press doesn't."
+                                      : "⌘Q quits straight away.",
+                                  isOn: Binding(get: { app.prefs.value.warnBeforeQuitting },
+                                                set: { on in app.prefs.update { $0.warnBeforeQuitting = on } }))
+            }
+
             SettingsCard(heading: "Search") {
                 SettingsRow(title: "Default search engine", caption: "Used when you type something that isn't an address.") {
                     SettingsMenuPicker(label: "Default search engine",

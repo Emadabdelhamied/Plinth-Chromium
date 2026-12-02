@@ -12,10 +12,13 @@ public struct ContentGeometry: Equatable, Sendable {
     public var chromeHidden: Bool
     /// Room kept above the dock for its accessory row (group chips, a group suggestion).
     public var accessoryHeight: CGFloat
+    /// In the sidebar layout, the address sits in a strip above the page instead of in the sidebar.
+    public var addressOnTop: Bool
 
-    public init(layout: TabLayout, sidebarCollapsed: Bool = false, chromeHidden: Bool = false, accessoryHeight: CGFloat = 0) {
+    public init(layout: TabLayout, sidebarCollapsed: Bool = false, chromeHidden: Bool = false, accessoryHeight: CGFloat = 0,
+                addressOnTop: Bool = false) {
         self.layout = layout; self.sidebarCollapsed = sidebarCollapsed; self.chromeHidden = chromeHidden
-        self.accessoryHeight = accessoryHeight
+        self.accessoryHeight = accessoryHeight; self.addressOnTop = addressOnTop
     }
 
     public static let accessoryRowHeight: CGFloat = 44
@@ -29,6 +32,10 @@ public struct ContentGeometry: Equatable, Sendable {
     public static let cornerRadius: CGFloat = 12
     /// The overlay window (panels, flyout) starts this far below the window's top, clear of the traffic lights.
     public static let overlayTopInset: CGFloat = 30
+    /// Height of the address field in the strip above the page.
+    public static let addressStripHeight: CGFloat = 38
+    /// Where the strip starts when the rail is narrower than the traffic lights beside it.
+    public static let trafficLightsClearance: CGFloat = 80
 
     /// The room the dock takes along the bottom: the bar and the inset under it.
     public static var dockHeight: CGFloat {
@@ -53,10 +60,24 @@ public struct ContentGeometry: Equatable, Sendable {
                           height: max(0, size.height - bottom - Self.titlebarHeight))
         case .sidebar:
             let left = sidebarColumnWidth
-            // The rail is narrower than the traffic lights, so the page starts below them.
-            let top = sidebarCollapsed ? Self.titlebarHeight : m
+            // The rail is narrower than the traffic lights, so the page starts below them. With the
+            // address above the page, the page starts below its strip instead.
+            let top = showsAddressStrip ? m + Self.addressStripHeight + m : sidebarCollapsed ? Self.titlebarHeight : m
             return CGRect(x: left, y: m, width: max(0, size.width - left - m), height: max(0, size.height - m - top))
         }
+    }
+
+    /// The address strip shows: the sidebar layout, with the address above the page, chrome showing.
+    public var showsAddressStrip: Bool { layout == .sidebar && addressOnTop && !chromeHidden }
+
+    /// The address strip above the page, as wide as the page (clear of the traffic lights beside the
+    /// rail), or nil when it doesn't show.
+    public func addressStripFrame(in size: CGSize) -> CGRect? {
+        guard showsAddressStrip else { return nil }
+        let page = pageFrame(in: size)
+        let left = max(page.minX, sidebarCollapsed ? Self.trafficLightsClearance : page.minX)
+        return CGRect(x: left, y: size.height - Self.margin - Self.addressStripHeight,
+                      width: max(0, page.maxX - left), height: Self.addressStripHeight)
     }
 
     /// The two panes of a split, left then right, `fraction` of the width going to the left one.

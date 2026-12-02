@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+import PlinthModel
+import PlinthRules
+import PlinthFade
+import PlinthSidebar
+import PlinthStore
+@testable import PlinthChromiumApp
+
+/// A pin's "Close Tab": the pin stays, its page is unloaded and opens at its home page next time.
+@MainActor
+@Suite struct ClosePinTabTests {
+    let store = BrowserStore(identity: SiteIdentity(), namer: PageNamer(), fader: FadeEngine(), storageDirectory: nil)
+    let window: WindowID
+
+    init() { window = store.createWindow() }
+
+    func open(_ url: String) -> PageID { store.openPage(url: URL(string: url)!, in: window) }
+    var selected: PageID? { store.window(window)?.selectedPageID }
+
+    /// Pins the site of a page just opened at `url`, and returns the pin.
+    func pin(_ url: String) -> PinnedSite {
+        let page = open(url)
+        let site = store.window(window)!.sites.first { $0.pages.contains { $0.id == page } }!
+        store.pin(site: site.id)
+        return store.pins.first { $0.page.id == page }!
+    }
+
+    @Test func theShownPinMakesWayForTheLastPageUsedAndIsUnloaded() {
+        let other = open("https://swift.org/")
+        let pin = pin("https://example.com/")
+        store.selectPin(pin.id, in: window)
+        #expect(selected == pin.page.id)
+        var discarded: [(PageID, URL)] = []
+        #expect(ActionRouter.closePinTab(pin.id, store: store) { discarded.append(($0, $1)) })
+        #expect(selected == other)
+        #expect(discarded.map(\.0) == [pin.page.id])
+        #expect(discarded.map(\.1) == [pin.homeURL])
+        #expect(store.pins.contains { $0.id == pin.id })
+    }
+
+    @Test func aPinInTheBackgroundIsUnloadedWithoutMovingTheSelection() {
+        let pin = pin("https://example.com/")
+        let shown = open("https://swift.org/")
+        var discarded: [PageID] = []
+        #expect(ActionRouter.closePinTab(pin.id, store: store) { page, _ in discarded.append(page) })
+        #expect(selected == shown)
+        #expect(discarded == [pin.page.id])
+    }
+
+    @Test func withNothingElseToShowThePinOnlyGoesHome() {
+        let pin = pin("https://example.com/")
+        store.selectPin(pin.id, in: window)
+        var discarded = 0
+        #expect(!ActionRouter.closePinTab(pin.id, store: store) { _, _ in discarded += 1 })
+        #expect(discarded == 0)
+        #expect(selected == pin.page.id)
+    }
+}
+
+@Suite struct AddressStripGeometryTests {
+    let size = CGSize(width: 1200, height: 800)
+
+    @Test func theAddressAboveThePageMovesThePageDown() {
+        let inSidebar = ContentGeometry(layout: .sidebar)
+        let onTop = ContentGeometry(layout: .sidebar, addressOnTop: true)
+        let m = ContentGeometry.margin
+        #expect(inSidebar.addressStripFrame(in: size) == nil)
+        #expect(onTop.pageFrame(in: size).maxY == size.height - (m + ContentGeometry.addressStripHeight + m))
+        let strip = onTop.addressStripFrame(in: size)!
+        #expect(strip.minX == onTop.pageFrame(in: size).minX && strip.maxX == onTop.pageFrame(in: size).maxX)
+        #expect(strip.maxY == size.height - m)
+        #expect(strip.minY > onTop.pageFrame(in: size).maxY)
+    }
+
+    @Test func besideTheRailTheStripStartsClearOfTheTrafficLights() {
+        let strip = ContentGeometry(layout: .sidebar, sidebarCollapsed: true, addressOnTop: true).addressStripFrame(in: size)!
+        #expect(strip.minX == ContentGeometry.trafficLightsClearance)
+    }
+
+    @Test func theDockAndFullScreenHaveNoStrip() {
+        #expect(ContentGeometry(layout: .dock, addressOnTop: true).addressStripFrame(in: size) == nil)
+        #expect(ContentGeometry(layout: .dock, addressOnTop: true).pageFrame(in: size) == ContentGeometry(layout: .dock).pageFrame(in: size))
+        let full = ContentGeometry(layout: .sidebar, chromeHidden: true, addressOnTop: true)
+        #expect(full.addressStripFrame(in: size) == nil)
+        #expect(full.pageFrame(in: size) == CGRect(origin: .zero, size: size))
+    }
+}
+
+@Suite struct QuittingTests {
+    @Test func onlyTheLastWindowQuitsAndOnlyWithTheSetting() {
+        #expect(ChromiumApp.closingQuits(setting: true, isTerminating: false, otherBrowserWindows: 0, miniWindows: 0))
+        #expect(!ChromiumApp.closingQuits(setting: false, isTerminating: false, otherBrowserWindows: 0, miniWindows: 0))
+        #expect(!ChromiumApp.closingQuits(setting: true, isTerminating: false, otherBrowserWindows: 1, miniWindows: 0))
+        #expect(!ChromiumApp.closingQuits(setting: true, isTerminating: false, otherBrowserWindows: 0, miniWindows: 1))
+        #expect(!ChromiumApp.closingQuits(setting: true, isTerminating: true, otherBrowserWindows: 0, miniWindows: 0))
+    }
+
+    @Test func aSettingsFileFromBeforeTheseOptionsGetsTheirDefaults() throws {
+        let old = Data(#"{"tabLayout":"sidebar","sidebarCollapsed":true}"#.utf8)
+        let prefs = try JSONDecoder().decode(ShellPreferences.self, from: old)
+        #expect(prefs.tabLayout == .sidebar && prefs.sidebarCollapsed)
+        #expect(!prefs.addressOnTop)
+        #expect(prefs.quitWhenLastWindowCloses)
+        #expect(!prefs.warnBeforeQuitting)
+    }
+
+    @MainActor @Test func theNewOptionsAreSaved() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "lintel-prefs-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        ShellPreferencesStore(directory: dir).update {
+            $0.addressOnTop = true; $0.quitWhenLastWindowCloses = false; $0.warnBeforeQuitting = true
+        }
+        let again = ShellPreferencesStore(directory: dir).value
+        #expect(again.addressOnTop && !again.quitWhenLastWindowCloses && again.warnBeforeQuitting)
+    }
+}
+
+@Suite struct GitHubUpdatesTests {
+    static func releaseJSON(tag: String, dmgs: [String]) -> Data {
+        let assets = dmgs.map { ["name": $0, "browser_download_url": "https://github.com/o/r/releases/download/\(tag)/\($0)"] }
+            + [["name": "appcast.xml", "browser_download_url": "https://github.com/o/r/releases/download/\(tag)/appcast.xml"]]
+        let object: [String: Any] = ["tag_name": tag, "html_url": "https://github.com/o/r/releases/tag/\(tag)", "assets": assets]
+        return try! JSONSerialization.data(withJSONObject: object)
+    }
+
+    @Test func versionsCompareNumberByNumber() {
+        #expect(GitHubUpdates.isNewer("0.2.1", than: "0.2.0"))
+        #expect(GitHubUpdates.isNewer("0.10.0", than: "0.9.9"))
+        #expect(GitHubUpdates.isNewer("v1.0", than: "0.99.1"))
+        #expect(!GitHubUpdates.isNewer("0.2.0", than: "0.2.0"))
+        #expect(!GitHubUpdates.isNewer("0.2", than: "0.2.0"))
+        #expect(!GitHubUpdates.isNewer("0.1.9", than: "0.2.0"))
+    }
+
+    @Test func eachProcessorGetsItsOwnDiskImage() {
+        let data = Self.releaseJSON(tag: "v0.3.0", dmgs: ["Lintel-0.3.0.dmg", "Lintel-0.3.0-Intel.dmg"])
+        let intel = GitHubUpdates.release(from: data, arch: "x86_64")
+        let arm = GitHubUpdates.release(from: data, arch: "arm64")
+        #expect(intel?.version == "0.3.0")
+        #expect(intel?.disk?.lastPathComponent == "Lintel-0.3.0-Intel.dmg")
+        #expect(arm?.disk?.lastPathComponent == "Lintel-0.3.0.dmg")
+        #expect(intel?.page.absoluteString == "https://github.com/o/r/releases/tag/v0.3.0")
+        #expect(GitHubUpdates.release(from: Self.releaseJSON(tag: "v0.3.0", dmgs: ["Lintel-0.3.0.dmg"]), arch: "x86_64")?.disk == nil)
+        #expect(GitHubUpdates.release(from: Data("{}".utf8), arch: "arm64") == nil)
+    }
+
+    /// GitHub's answers, from the stand-in server (no network).
+    @Test func whatGitHubSaysBecomesWhatLintelSays() async {
+        let newer = StubServer.newPort(), same = StubServer.newPort(), none = StubServer.newPort(), broken = StubServer.newPort()
+        StubServer.serve(port: newer) { _, _ in (200, Self.releaseJSON(tag: "v0.3.0", dmgs: ["Lintel-0.3.0-Intel.dmg"])) }
+        StubServer.serve(port: same) { _, _ in (200, Self.releaseJSON(tag: "v0.2.0", dmgs: [])) }
+        StubServer.serve(port: none) { request, _ in
+            #expect(request.url?.path() == "/repos/\(GitHubUpdates.repository)/releases/latest")
+            return (404, Data(#"{"message":"Not Found"}"#.utf8))
+        }
+        StubServer.serve(port: broken) { _, _ in (500, Data()) }
+        func check(_ port: Int) async -> GitHubUpdates.Outcome {
+            await GitHubUpdates.check(currentVersion: "0.2.0", arch: "x86_64", api: URL(string: "https://api.example.test:\(port)")!,
+                                      session: StubServer.session)
+        }
+        guard case .available(let release) = await check(newer) else { Issue.record("expected an update"); return }
+        #expect(release.version == "0.3.0" && release.disk?.lastPathComponent == "Lintel-0.3.0-Intel.dmg")
+        #expect(await check(same) == .upToDate(version: "0.2.0"))
+        #expect(await check(none) == .noReleases)
+        guard case .failed = await check(broken) else { Issue.record("expected a failure"); return }
+        guard case .failed = await check(StubServer.newPort()) else { Issue.record("expected no connection"); return }
+    }
+}
