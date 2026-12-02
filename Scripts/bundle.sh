@@ -6,6 +6,8 @@
 #     Contents/Frameworks/Plinth Chromium Helper{, (GPU), (Renderer), (Plugin), (Alerts)}.app
 # Usage: Scripts/bundle.sh [debug|release] [--sign "<identity>" [--profile <file.provisionprofile>] [--hardened]]
 #   (default: debug, signed ad hoc)
+# ARCH=arm64|x86_64 builds for Apple silicon or Intel (default: this Mac's processor). The other one is
+#   cross-compiled, with CEF for that processor; it can be bundled and signed here but not run.
 #
 # Ad hoc (the default) runs on this Mac but has no iCloud: Settings says "iCloud needs a signed build".
 # --sign signs with a certificate from your keychain ("Apple Development: …" or "Developer ID Application: …").
@@ -46,10 +48,19 @@ OUT_DIR="${OUT_DIR:-build}"
 SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
 SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
 
-Scripts/fetch-cef.sh >/dev/null
-swift build -c "$CONFIG" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromium
-swift build -c "$CONFIG" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromiumHelper
-BIN="$(swift build -c "$CONFIG" --show-bin-path)"
+# The processor to build for. A native build passes no --arch, so it is built exactly as before.
+ARCH="${ARCH:-$(uname -m)}"
+case "$ARCH" in
+  arm64|x86_64) ;;
+  *) echo "Unknown ARCH '$ARCH': use arm64 (Apple silicon) or x86_64 (Intel)." >&2; exit 64 ;;
+esac
+arch_flags=()
+[[ "$ARCH" != "$(uname -m)" ]] && arch_flags=(--arch "$ARCH")
+
+CEF_ARCH="$ARCH" Scripts/fetch-cef.sh >/dev/null
+swift build -c "$CONFIG" "${arch_flags[@]}" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromium
+swift build -c "$CONFIG" "${arch_flags[@]}" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromiumHelper
+BIN="$(swift build -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
 
 mkdir -p "$OUT_DIR"
 APP="$OUT_DIR/$NAME.app"

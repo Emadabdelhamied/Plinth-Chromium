@@ -15,7 +15,7 @@ labels: bug
 **Environment**
 - Plinth Chromium version (Plinth > About Plinth):
 - macOS version:
-- Mac (Apple silicon model):
+- Mac (model, and Apple silicon or Intel):
 - Layout (dock or sidebar):
 - Extensions involved, if any:
 
