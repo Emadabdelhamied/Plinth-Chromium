@@ -21,7 +21,7 @@ import PlinthSidebar
 /// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh)
 ///
 /// Address, quitting and updates: addresstop on|off · quitprefs [warn on|off] · xbutton (the close button) ·
-/// updatecheck [version]
+/// updatecheck [version] · sleeppages [minutes]
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
@@ -118,6 +118,11 @@ enum DebugSteps {
             if arg.hasPrefix("warn ") { app.prefs.update { $0.warnBeforeQuitting = arg.hasSuffix(" on") } }
             log("quitprefs: lastWindowQuits=\(app.prefs.value.quitWhenLastWindowCloses) closingThisQuits=\(app.closingQuits(wid)) "
                 + "warn=\(app.prefs.value.warnBeforeQuitting) chromium.confirm_to_quit=\(PCEFRuntime.globalBoolPreference("browser.confirm_to_quit").map { "\($0.boolValue)" } ?? "none")")
+        case "sleeppages":
+            // sleeppages [minutes]: puts to sleep the pages unused that long (0 by default: every page out of sight).
+            let before = app.pool.loadedPageIDs.count
+            let slept = await app.sleepUnusedPages(after: max(0.001, (Double(arg) ?? 0) * 60))
+            log("sleeppages: loaded \(before) → \(app.pool.loadedPageIDs.count), slept: \(slept.compactMap { store.page($0)?.name })")
         case "xbutton":
             // Clicks the window's close button, as a person would.
             app.controller(for: wid)?.window.standardWindowButton(.closeButton)?.performClick(nil)

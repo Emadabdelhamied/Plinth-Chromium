@@ -25,6 +25,8 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var quitWhenLastWindowCloses = true
     /// Chromium's "Hold ⌘Q to quit" (browser.confirm_to_quit). Off: ⌘Q quits at once.
     public var warnBeforeQuitting = false
+    /// Pages out of sight this many minutes are unloaded until they are shown again (PageSleep). 0: never.
+    public var sleepAfterMinutes = 30
 
     public init() {}
 
@@ -41,6 +43,7 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         addressOnTop = (try? c.decode(Bool.self, forKey: .addressOnTop)) ?? false
         quitWhenLastWindowCloses = (try? c.decode(Bool.self, forKey: .quitWhenLastWindowCloses)) ?? true
         warnBeforeQuitting = (try? c.decode(Bool.self, forKey: .warnBeforeQuitting)) ?? false
+        sleepAfterMinutes = (try? c.decode(Int.self, forKey: .sleepAfterMinutes)) ?? 30
     }
 }
 

@@ -49,6 +49,8 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
     init(siteKey: @escaping (URL) -> SiteKey) { self.siteKey = siteKey }
 
     func existing(_ id: PageID) -> PCEFBrowser? { browsers[id] }
+    /// The pages with a browser now (shown, or kept loaded out of sight).
+    var loadedPageIDs: [PageID] { Array(browsers.keys) }
 
     /// A browser made outside the pool (a mini window's) that the next page opened with its address
     /// takes over, instead of starting a new one. See `offerForAdoption(_:url:)`.

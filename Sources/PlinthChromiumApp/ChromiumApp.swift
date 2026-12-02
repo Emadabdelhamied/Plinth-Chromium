@@ -57,6 +57,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// The local model server Ask and summaries use when Apple's model can't run (LocalModel/).
     /// Nil with PLINTH_AI=fake.
     @ObservationIgnored var localModel: LocalModelSetup?
+    /// Looks for pages to put to sleep (PageSleep.swift).
+    @ObservationIgnored var sleepTimer: Timer?
     /// Ends the Undo window after "Clear all" on the shelf (ShelfAndSuggestions.swift).
     @ObservationIgnored var shelfUndoTask: Task<Void, Never>?
     /// Pictures of pages for the shelf (Snapshots.swift).
@@ -203,10 +205,12 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         setUpAI()
         settings.observe { [weak self] old, new in self?.settingsDidChange(from: old, to: new) }
         applyQuitWarning(prefs.value.warnBeforeQuitting)
+        schedulePageSleep()
         prefs.observe { [weak self] old, new in
             guard let self else { return }
             self.store.groupSuggestionsEnabled = new.suggestGroups
             if old.warnBeforeQuitting != new.warnBeforeQuitting { self.applyQuitWarning(new.warnBeforeQuitting) }
+            if old.sleepAfterMinutes != new.sleepAfterMinutes { self.schedulePageSleep() }
             guard old.tabLayout != new.tabLayout || old.sidebarCollapsed != new.sidebarCollapsed
                     || old.suggestGroups != new.suggestGroups || old.addressOnTop != new.addressOnTop else { return }
             for c in self.controllers.values { c.refreshContent() }
@@ -345,6 +349,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     func terminate() {
         PCEFRuntime.log("terminate: \(pool.allBrowsers.count) pages open")
         isTerminating = true
+        sleepTimer?.invalidate()
         for c in controllers.values { c.closePeek() }
         for c in controllers.values { c.saveFrame() }
         store.flush()

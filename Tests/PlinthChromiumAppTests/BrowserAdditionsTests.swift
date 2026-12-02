@@ -104,6 +104,7 @@ import PlinthStore
         #expect(!prefs.addressOnTop)
         #expect(prefs.quitWhenLastWindowCloses)
         #expect(!prefs.warnBeforeQuitting)
+        #expect(prefs.sleepAfterMinutes == 30)
     }
 
     @MainActor @Test func theNewOptionsAreSaved() {
@@ -207,5 +208,37 @@ import PlinthStore
 
     @Test func somethingThatIsntAPictureIsNothing() {
         #expect(Favicons.icon(from: Data("<html>not an icon</html>".utf8)) == nil)
+    }
+}
+
+/// Pages out of sight for long enough go to sleep; pages on screen, loading or recently used don't.
+@Suite struct PageSleepTests {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let a = PageID(), b = PageID(), c = PageID(), d = PageID(), e = PageID()
+
+    func candidates(after: TimeInterval = 30 * 60, shown: Set<PageID> = [], loading: Set<PageID> = []) -> Set<PageID> {
+        let used: [PageID: Date] = [a: now.addingTimeInterval(-3600), b: now.addingTimeInterval(-60),
+                                    c: now.addingTimeInterval(-3600), d: now.addingTimeInterval(-1800)]
+        return Set(PageSleep.candidates(loaded: [a, b, c, d, e], shown: shown, lastUsed: { used[$0] },
+                                        isLoading: { loading.contains($0) }, now: now, after: after))
+    }
+
+    @Test func onlyPagesOutOfSightLongEnoughSleep() {
+        // b was used a minute ago; e is unknown to the store.
+        #expect(candidates() == [a, c, d])
+        #expect(candidates(after: 3600) == [a, c])
+    }
+
+    @Test func pagesOnScreenOrLoadingStayAwake() {
+        #expect(candidates(shown: [a], loading: [c]) == [d])
+    }
+
+    @Test func neverMeansNever() {
+        #expect(candidates(after: 0).isEmpty)
+    }
+
+    @Test func theChoicesReadPlainly() {
+        #expect(PageSleep.choices.map(StartupSettingsView.sleepName)
+                == ["Never", "After 15 minutes", "After 30 minutes", "After 1 hour", "After 2 hours"])
     }
 }
