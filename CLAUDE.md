@@ -17,7 +17,7 @@ swift test --filter PlinthSidebarTests   # one test target
 Scripts/bundle.sh             # build/Lintel.app, debug, ad hoc signed (no iCloud, no updates)
 ```
 
-`fetch-cef.sh` picks the CEF build for this Mac's processor (`CEF_ARCH=arm64|x86_64` to override) and replaces `Vendor/cef` when the version or processor changes. `ARCH=arm64|x86_64 Scripts/bundle.sh` (and `release.sh`) cross-builds for the other processor; Intel releases get their own DMG name and `appcast-intel.xml` feed. There is no linter or formatter. CI (`.github/workflows/ci.yml`) runs `swift build`, `swift test` and `Scripts/bundle.sh`.
+`fetch-cef.sh` picks the CEF build for this Mac's processor (`CEF_ARCH=arm64|x86_64` to override) and replaces `Vendor/cef` when the version or processor changes. `ARCH=arm64|x86_64 Scripts/bundle.sh` (and `release.sh`) cross-builds for the other processor; Intel releases get their own DMG name and `appcast-intel.xml` feed. There is no linter or formatter. CI (`.github/workflows/ci.yml`) runs `swift build`, `swift test` and `Scripts/bundle.sh`. Pushing a `v*.*.*` tag runs `.github/workflows/release.yml`, which runs `release.sh` for both processors with the signing certificate, notarization login and Sparkle key from Actions secrets, and publishes the release (README, "Releasing").
 
 The bare `.build/debug/PlinthChromium` binary can't run on its own: it needs the CEF framework and the five helper apps that `bundle.sh` assembles. Always run the bundled app on a throwaway profile:
 

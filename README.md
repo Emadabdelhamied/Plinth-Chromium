@@ -160,6 +160,33 @@ Maintainers build releases with `Scripts/release.sh <version>`. It makes a Devel
 
 A release is built for one processor at a time, your Mac's unless `ARCH` says otherwise. Apple silicon makes `Lintel-<version>.dmg` and `appcast.xml`. Intel (`ARCH=x86_64 Scripts/release.sh <version>`) makes `Lintel-<version>-Intel.dmg` and `appcast-intel.xml`, the feed Intel builds check, so an Intel Mac is never offered an Apple silicon update. Run it for both and upload all four files to the same release. `RELEASES_REPO=<owner/name>` publishes to another releases repo.
 
+### Releasing from GitHub Actions
+
+Pushing a version tag does all of that on GitHub (`.github/workflows/release.yml`): it builds both processors side by side, signs and notarizes them, and publishes release `v<version>` with the two disk images, the two feeds and the notes from `release-notes/<version>.md`. Write the notes and merge them first, then tag the commit on `main`:
+
+```bash
+git tag v0.2.1 && git push origin v0.2.1
+```
+
+It needs these Actions secrets (**Settings → Secrets and variables → Actions → New repository secret**). They go into a keychain made for the run, which is deleted when it ends.
+
+| Secret | What it is |
+| --- | --- |
+| `DEVELOPER_ID_P12_BASE64` | The Developer ID Application certificate with its private key, exported as a `.p12` and base64-encoded |
+| `DEVELOPER_ID_P12_PASSWORD` | The password you gave the `.p12` |
+| `NOTARY_APPLE_ID` | The Apple ID that notarizes (a member of the team) |
+| `NOTARY_PASSWORD` | An app-specific password for that Apple ID, from account.apple.com |
+| `NOTARY_TEAM_ID` | The team's ID |
+| `SPARKLE_PRIVATE_KEY` | The Sparkle private key, as `generate_keys -x` exports it |
+
+To make the certificate secret, open Keychain Access, find **Developer ID Application: …** under **My Certificates**, choose **Export** and save it as a `.p12` with a password. Then copy it as base64, paste it into the secret, and delete the file:
+
+```bash
+base64 -i ~/Desktop/developer-id.p12 | pbcopy
+```
+
+The workflow checks that the Sparkle key matches the public key every build carries (`SPARKLE_PUBLIC_KEY_EXPECTED` in the workflow), so builds from Actions and from a Mac update each other. A new key means changing that line too, and copies already installed can't update to builds signed with it.
+
 ## License
 
 Lintel is free software under the [GNU General Public License v3](LICENSE), like Plinth Chromium and Plinth, which it is built from. It includes or downloads third-party software under its own licences: Chromium and CEF, Sparkle, and the Space Grotesk font. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
