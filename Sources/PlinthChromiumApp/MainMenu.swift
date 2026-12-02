@@ -6,8 +6,8 @@ enum MainMenu {
     static func build(app: ChromiumApp) -> NSMenu {
         let main = NSMenu()
 
-        let appMenu = submenu(main, "Plinth")
-        add(appMenu, "About Plinth", #selector(ChromiumApp.menuAbout(_:)), "", target: app)
+        let appMenu = submenu(main, "Lintel")
+        add(appMenu, "About Lintel", #selector(ChromiumApp.menuAbout(_:)), "", target: app)
         if ChromiumApp.checkForUpdates != nil {
             add(appMenu, "Check for Updates…", #selector(ChromiumApp.menuCheckForUpdates(_:)), "", target: app)
         }
@@ -17,11 +17,11 @@ enum MainMenu {
         add(appMenu, "Use On-Device AI", #selector(ChromiumApp.menuToggleAI(_:)), "", target: app)
         add(appMenu, "iCloud Sync", #selector(ChromiumApp.menuToggleSync(_:)), "", target: app)
         appMenu.addItem(.separator())
-        add(appMenu, "Hide Plinth", #selector(NSApplication.hide(_:)), "h", target: NSApp)
+        add(appMenu, "Hide Lintel", #selector(NSApplication.hide(_:)), "h", target: NSApp)
         add(appMenu, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], target: NSApp)
         add(appMenu, "Show All", #selector(NSApplication.unhideAllApplications(_:)), "", target: NSApp)
         appMenu.addItem(.separator())
-        add(appMenu, "Quit Plinth", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
+        add(appMenu, "Quit Lintel", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
 
         let file = submenu(main, "File")
         add(file, "New Page", #selector(ChromiumApp.menuNewPage(_:)), "t", target: app)

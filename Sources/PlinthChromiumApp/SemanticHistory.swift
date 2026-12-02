@@ -10,11 +10,11 @@ import PlinthStore
 /// When a page's latest visit goes to the semantic index. Pure, so the rules can be tested.
 enum SemanticIndexing {
     /// The visit qualifies (`SemanticIndex.shouldIndex`: 30 s read, http or https), "By meaning" is
-    /// on in Settings, the AI is on and working, the page is not in a private window, and this visit
-    /// hasn't been sent already this run.
-    static func shouldIndex(_ entry: HistoryEntry?, semanticSearchEnabled: Bool, aiAvailable: Bool,
+    /// on in Settings, the AI is on and can embed text (`AIService.canSearchByMeaning`), the page is
+    /// not in a private window, and this visit hasn't been sent already this run.
+    static func shouldIndex(_ entry: HistoryEntry?, semanticSearchEnabled: Bool, canEmbed: Bool,
                             isPrivate: Bool, alreadyIndexed: Set<UUID>) -> Bool {
-        guard let entry, semanticSearchEnabled, aiAvailable, !isPrivate else { return false }
+        guard let entry, semanticSearchEnabled, canEmbed, !isPrivate else { return false }
         return SemanticIndex.shouldIndex(entry) && !alreadyIndexed.contains(entry.id)
     }
 
@@ -23,10 +23,31 @@ enum SemanticIndexing {
 }
 
 extension ChromiumApp {
-    /// Sets up on-device AI in this app's storage folder, as `AppController` does.
+    /// Sets up on-device AI in this app's storage folder, as `AppController` does, with a local model
+    /// server for Ask and summaries when this Mac can't run Apple's model (Intel Macs). PLINTH_AI=fake
+    /// uses the package's fakes.
     func setUpAI() {
-        ai = AIService.makeDefault(storageDirectory: storageDirectory)
+        if ProcessInfo.processInfo.environment["PLINTH_AI"]?.lowercased() == "fake" {
+            ai = AIService.makeDefault(storageDirectory: storageDirectory)
+        } else {
+            // Scratch profiles keep API keys in memory, away from the Keychain (as passwords do).
+            let keys: ModelServerKeyStoring = isScratchProfile ? InMemoryModelServerKeys() : KeychainModelServerKeys()
+            let local = LocalModelSetup(directory: storageDirectory, keys: keys)
+            local.onStatusChange = { [weak self] in self?.localModelChanged() }
+            localModel = local
+            ai = AIService(storageDirectory: storageDirectory,
+                           generator: PreferredGenerator(primary: FoundationModelsGenerator(), fallback: local.generator),
+                           embedder: NaturalLanguageEmbedder())
+        }
         applyAISettings(settings.value)
+    }
+
+    /// The local model came or went: the AI's availability, and Ask's message where it shows one.
+    func localModelChanged() {
+        ai.refreshAvailability()
+        for controller in allControllers where controller.chrome.askMessage != nil && !controller.chrome.askStreaming {
+            controller.chrome.askMessage = BrowserWindowController.askMessage(for: ai.availability)
+        }
     }
 
     func applyAISettings(_ value: AppSettings) {
@@ -47,7 +68,7 @@ extension ChromiumApp {
     func indexForMeaningIfNeeded(_ page: PageID) {
         let entry = store.latestHistoryEntry(for: page)
         guard SemanticIndexing.shouldIndex(entry, semanticSearchEnabled: settings.value.semanticSearchEnabled,
-                                           aiAvailable: ai.availability.isAvailable, isPrivate: isPrivatePage(page),
+                                           canEmbed: ai.canSearchByMeaning, isPrivate: isPrivatePage(page),
                                            alreadyIndexed: indexedHistory), let entry else { return }
         indexedHistory.insert(entry.id)
         Task { @MainActor [weak self] in
@@ -64,7 +85,7 @@ extension ChromiumApp {
     func semanticResults(for query: String, in window: WindowID? = nil) async -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard settings.value.semanticSearchEnabled, trimmed.count >= SemanticIndexing.minimumQueryLength,
-              ai.availability.isAvailable else { return [] }
+              ai.canSearchByMeaning else { return [] }
         var matches = await ai.semanticSearch(trimmed, limit: 8)
         if let window, !store.profiles.isEmpty {
             let here = Set(store.history(profile: store.activeSpace(in: window)?.profile).map(\.url))
@@ -86,4 +107,11 @@ extension ChromiumApp {
         ai.setEnabled(!ai.isEnabled)
         ai.refreshAvailability()
     }
+}
+
+extension AIService {
+    /// "By meaning" needs the master switch and the sentence embedder (NaturalLanguage), not the
+    /// language model, so it works on Macs that can't run Apple Intelligence, Intel ones included.
+    /// Ask and page summaries still go by `availability`, which is the language model's.
+    var canSearchByMeaning: Bool { isEnabled && embedder.isAvailable }
 }

@@ -32,7 +32,7 @@ extension BrowserWindowController {
     static func askMessage(for availability: AIAvailability) -> String? {
         switch availability {
         case .available: return nil
-        case .turnedOff: return "On-device AI is turned off. Turn it on here or from the Plinth menu."
+        case .turnedOff: return "On-device AI is turned off. Turn it on here or from the Lintel menu."
         case .unavailable(let reason): return reason
         }
     }
@@ -48,12 +48,24 @@ extension BrowserWindowController {
         }
     }
 
-    func ask(_ question: String) {
+    func ask(_ question: String, checkedLocalModel: Bool = false) {
         guard let state = app.store.window(windowID), let selected = state.selectedPageID else { return }
         chrome.askQuestion = question
         let scope = chrome.askScope
         let ids = Self.askPages(scope: scope, selected: selected, window: state)
         app.ai.refreshAvailability()
+        if !checkedLocalModel, app.ai.isEnabled, !app.ai.availability.isAvailable,
+           let local = app.localModel, local.settings.isEnabled {
+            // The local model server may have started since the last look (Ollama opened just now):
+            // look again before saying there is none.
+            askTask?.cancel()
+            askTask = Task { @MainActor [weak self] in
+                await local.checkNow()
+                guard let self, !Task.isCancelled else { return }
+                self.ask(question, checkedLocalModel: true)
+            }
+            return
+        }
         if let message = Self.askMessage(for: app.ai.availability) {
             chrome.askMessage = message
             return

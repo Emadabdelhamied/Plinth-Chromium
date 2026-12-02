@@ -37,11 +37,11 @@ struct AppearanceSettingsView: View {
             SettingsCard(heading: "App icon") {
                 AppIconPicker(app: app)
                 SettingsDivider()
-                SettingsNote(text: "Changes Plinth's icon in the Dock while it runs. The icon in Finder and the Applications folder stays Sunrise, and the Dock goes back to it when Plinth quits. The other colours unlock as you level up.")
+                SettingsNote(text: "Changes Lintel's icon in the Dock while it runs. The icon in Finder and the Applications folder stays Sunrise, and the Dock goes back to it when Lintel quits. The other colours unlock as you level up.")
             }
 
             SettingsCard(heading: "Pages") {
-                SettingsRow(title: "Default page zoom", caption: "Applies from the next time Plinth opens, to pages you haven't zoomed yourself. Actual Size (⌘0) uses it right away.") {
+                SettingsRow(title: "Default page zoom", caption: "Applies from the next time Lintel opens, to pages you haven't zoomed yourself. Actual Size (⌘0) uses it right away.") {
                     HStack(spacing: 10) {
                         if zoomIndex != Self.zoomSteps.firstIndex(of: 1) {
                             Button("Reset") { settings.update { $0.defaultZoom = 1 } }.buttonStyle(.plain)
@@ -88,8 +88,8 @@ struct AppearanceSettingsView: View {
     private var appearanceCaption: String {
         switch settings.value.appearance {
         case .system: "Follows your Mac's light or dark appearance. Applies immediately."
-        case .light: "Plinth's bar, panels and settings stay light. Applies immediately."
-        case .dark: "Plinth's bar, panels and settings stay dark. Websites that support dark mode follow. Applies immediately."
+        case .light: "Lintel's bar, panels and settings stay light. Applies immediately."
+        case .dark: "Lintel's bar, panels and settings stay dark. Websites that support dark mode follow. Applies immediately."
         }
     }
 

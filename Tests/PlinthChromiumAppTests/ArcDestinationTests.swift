@@ -163,7 +163,7 @@ import PlinthStore
         #expect(ArcImportCopy.pinsSummary(sidebar()) == "1 favourite and 7 pinned tabs in 3 folders, from 2 spaces.")
         #expect(ArcImportCopy.pinsSummary(ArcSidebar()) == "Arc has none.")
         var outcome = ArcImportOutcome()
-        #expect(ArcImportCopy.summary(outcome) == "Nothing new to import: Plinth already has it.")
+        #expect(ArcImportCopy.summary(outcome) == "Nothing new to import: Lintel already has it.")
         outcome.sidebar.pins = 2
         outcome.sidebar.pinFolders = 1
         outcome.history = 3

@@ -90,8 +90,10 @@ extension BrowserWindowController {
         let settings = app.settings.value
         app.ai.refreshAvailability()
         let selected = app.store.window(windowID)?.selectedPageID
+        // A model server outside this Mac only makes summaries if the person allowed that: without it
+        // the card still marks the place, and nothing is sent.
         let decision = ResumeCardDecision.decide(selected: selected, restored: ids, isPrivate: isPrivate,
-                                                 summariesEnabled: settings.pageSummariesEnabled,
+                                                 summariesEnabled: settings.pageSummariesEnabled && app.summariesMayUseModel,
                                                  aiEnabled: app.ai.isEnabled, aiAvailable: app.ai.availability.isAvailable)
         guard decision != .none, let selected, let page = app.store.page(selected),
               let site = app.store.window(windowID)?.site(containing: selected) else { return }

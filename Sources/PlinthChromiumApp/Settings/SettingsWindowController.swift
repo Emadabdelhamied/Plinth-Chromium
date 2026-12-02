@@ -88,7 +88,7 @@ final class SettingsWindowController: NSWindowController {
             task.arguments = ["-x", "-o", "-l", String(number), path]
             try? task.run()
             task.waitUntilExit()
-            NSLog("Plinth settings screenshot: %@ (status %d)", path, task.terminationStatus)
+            NSLog("Lintel settings screenshot: %@ (status %d)", path, task.terminationStatus)
         }
     }
 }

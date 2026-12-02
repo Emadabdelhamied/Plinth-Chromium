@@ -1,17 +1,19 @@
 #!/bin/zsh
-# Builds Plinth Chromium and assembles a runnable, ad-hoc signed app bundle:
-#   build/Plinth Chromium.app (or $OUT_DIR/Plinth Chromium.app)
-#     Contents/MacOS/Plinth Chromium
+# Builds Lintel and assembles a runnable, ad-hoc signed app bundle:
+#   build/Lintel.app (or $OUT_DIR/Lintel.app)
+#     Contents/MacOS/Lintel
 #     Contents/Frameworks/Chromium Embedded Framework.framework
-#     Contents/Frameworks/Plinth Chromium Helper{, (GPU), (Renderer), (Plugin), (Alerts)}.app
+#     Contents/Frameworks/Lintel Helper{, (GPU), (Renderer), (Plugin), (Alerts)}.app
 # Usage: Scripts/bundle.sh [debug|release] [--sign "<identity>" [--profile <file.provisionprofile>] [--hardened]]
 #   (default: debug, signed ad hoc)
+# ARCH=arm64|x86_64 builds for Apple silicon or Intel (default: this Mac's processor). The other one is
+#   cross-compiled, with CEF for that processor; it can be bundled and signed here but not run.
 #
 # Ad hoc (the default) runs on this Mac but has no iCloud: Settings says "iCloud needs a signed build".
 # --sign signs with a certificate from your keychain ("Apple Development: …" or "Developer ID Application: …").
 # --profile embeds that provisioning profile and signs with Signing/PlinthChromium.entitlements, the iCloud
-#   (CloudKit) entitlements for iCloud.dev.getplinth.Plinth, with the team taken from the profile. The
-#   profile must be for the App ID dev.getplinth.chromium with iCloud on. See docs/icloud-sync.md.
+#   (CloudKit) entitlements for iCloud.io.github.emadabdelhamied.Lintel, with the team taken from the profile. The
+#   profile must be for the App ID io.github.emadabdelhamied.lintel with iCloud on. See docs/icloud-sync.md.
 # --hardened turns on the hardened runtime (needed for notarization), with Signing/Helper.entitlements
 #   for Chromium's helpers.
 set -euo pipefail
@@ -35,9 +37,9 @@ if [[ -n "$PROFILE" && "$IDENTITY" == "-" ]]; then
   echo "--profile needs --sign: a provisioning profile only works with a real signing identity." >&2
   exit 64
 fi
-NAME="Plinth Chromium"
+NAME="Lintel"
 # A test copy can take its own ID, so it never stands in for the installed app (SKIP_REGISTER=1 too).
-BUNDLE_ID="${BUNDLE_ID:-dev.getplinth.chromium}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.emadabdelhamied.lintel}"
 VERSION="${VERSION:-0.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 # Where the app goes (release builds use build/release, so a copy you're running in build/ is left alone).
@@ -46,10 +48,19 @@ OUT_DIR="${OUT_DIR:-build}"
 SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
 SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
 
-Scripts/fetch-cef.sh >/dev/null
-swift build -c "$CONFIG" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromium
-swift build -c "$CONFIG" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromiumHelper
-BIN="$(swift build -c "$CONFIG" --show-bin-path)"
+# The processor to build for. A native build passes no --arch, so it is built exactly as before.
+ARCH="${ARCH:-$(uname -m)}"
+case "$ARCH" in
+  arm64|x86_64) ;;
+  *) echo "Unknown ARCH '$ARCH': use arm64 (Apple silicon) or x86_64 (Intel)." >&2; exit 64 ;;
+esac
+arch_flags=()
+[[ "$ARCH" != "$(uname -m)" ]] && arch_flags=(--arch "$ARCH")
+
+CEF_ARCH="$ARCH" Scripts/fetch-cef.sh >/dev/null
+swift build -c "$CONFIG" "${arch_flags[@]}" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromium
+swift build -c "$CONFIG" "${arch_flags[@]}" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromiumHelper
+BIN="$(swift build -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
 
 mkdir -p "$OUT_DIR"
 APP="$OUT_DIR/$NAME.app"
@@ -57,7 +68,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN/PlinthChromium" "$APP/Contents/MacOS/$NAME"
 for bundle in "$BIN"/*.bundle(N); do cp -R "$bundle" "$APP/Contents/Resources/"; done
-[[ -f Scripts/Plinth.icns ]] && cp Scripts/Plinth.icns "$APP/Contents/Resources/Plinth.icns"
+[[ -f Scripts/Lintel.icns ]] && cp Scripts/Lintel.icns "$APP/Contents/Resources/Lintel.icns"
 ditto "Vendor/cef/Release/Chromium Embedded Framework.framework" \
       "$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
 ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
@@ -67,11 +78,11 @@ plist() {   # plist <path> <executable> <identifier> <is-helper>
   [[ "$4" == "1" ]] && agent="<key>LSUIElement</key><true/>"
   # The sidebar's drag payloads (sites, pages, pins). macOS drops drags of undeclared types.
   [[ "$4" == "0" ]] && types="<key>UTExportedTypeDeclarations</key><array>
-    <dict><key>UTTypeIdentifier</key><string>dev.getplinth.chromium.site</string>
-      <key>UTTypeDescription</key><string>Plinth page</string>
+    <dict><key>UTTypeIdentifier</key><string>io.github.emadabdelhamied.lintel.site</string>
+      <key>UTTypeDescription</key><string>Lintel page</string>
       <key>UTTypeConformsTo</key><array><string>public.data</string></array></dict>
-    <dict><key>UTTypeIdentifier</key><string>dev.getplinth.chromium.pin</string>
-      <key>UTTypeDescription</key><string>Plinth pin</string>
+    <dict><key>UTTypeIdentifier</key><string>io.github.emadabdelhamied.lintel.pin</string>
+      <key>UTTypeDescription</key><string>Lintel pin</string>
       <key>UTTypeConformsTo</key><array><string>public.data</string></array></dict>
   </array>"
   if [[ "$4" == "0" && -n "$SPARKLE_PUBLIC_KEY" && -n "$SPARKLE_FEED_URL" ]]; then
@@ -91,7 +102,7 @@ plist() {   # plist <path> <executable> <identifier> <is-helper>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-  <key>CFBundleIconFile</key><string>Plinth</string>
+  <key>CFBundleIconFile</key><string>Lintel</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSPrincipalClass</key><string>PCEFApplication</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -100,8 +111,8 @@ plist() {   # plist <path> <executable> <identifier> <is-helper>
   <key>NSMicrophoneUsageDescription</key><string>Websites you allow can use the microphone.</string>
   <key>NSLocationUsageDescription</key><string>Websites you allow can use your location.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Websites you allow can use your location.</string>
-  <key>NSBluetoothAlwaysUsageDescription</key><string>Plinth uses Bluetooth to sign in with a passkey from your phone or another nearby device, and for websites you allow to use Bluetooth devices.</string>
-  <key>NSBluetoothPeripheralUsageDescription</key><string>Plinth uses Bluetooth to sign in with a passkey from your phone or another nearby device.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Lintel uses Bluetooth to sign in with a passkey from your phone or another nearby device, and for websites you allow to use Bluetooth devices.</string>
+  <key>NSBluetoothPeripheralUsageDescription</key><string>Lintel uses Bluetooth to sign in with a passkey from your phone or another nearby device.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Websites you allow, and casting to devices, can reach your local network.</string>
   <key>NSAudioCaptureUsageDescription</key><string>Websites you allow can record audio.</string>
   <key>CFBundleURLTypes</key><array><dict>
@@ -150,8 +161,8 @@ else
       echo "The profile is for $APP_ID, not $TEAM_ID.$BUNDLE_ID." >&2
       exit 65
     fi
-    if ! pb Entitlements:com.apple.developer.icloud-container-identifiers | grep -q "iCloud.dev.getplinth.Plinth"; then
-      echo "The profile doesn't include the iCloud container iCloud.dev.getplinth.Plinth." >&2
+    if ! pb Entitlements:com.apple.developer.icloud-container-identifiers | grep -q "iCloud.io.github.emadabdelhamied.Lintel"; then
+      echo "The profile doesn't include the iCloud container iCloud.io.github.emadabdelhamied.Lintel." >&2
       exit 65
     fi
     entitlements="$OUT_DIR/PlinthChromium.entitlements"

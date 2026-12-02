@@ -144,7 +144,7 @@ struct ImportProblemRows: View {
         SettingsNote(text: failure.message, tone: .error)
         switch failure.kind {
         case .permissionDenied:
-            SettingsNote(text: "In System Settings ▸ Privacy & Security ▸ Full Disk Access, turn on Plinth, then try again.", tone: .warning)
+            SettingsNote(text: "In System Settings ▸ Privacy & Security ▸ Full Disk Access, turn on Lintel, then try again.", tone: .warning)
             HStack {
                 SettingsButton(title: "Open Full Disk Access") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }

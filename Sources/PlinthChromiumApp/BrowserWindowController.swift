@@ -275,7 +275,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         for id in chrome.attached.keys where !ids.contains(id) { chrome.attached[id] = nil }
         app.nativeVideo.refreshAll()
 
-        let name = app.store.window(windowID)?.selectedPageID.flatMap { app.store.page($0)?.name } ?? "Plinth"
+        let name = app.store.window(windowID)?.selectedPageID.flatMap { app.store.page($0)?.name } ?? "Lintel"
         window.title = (isPrivate ? "Private — " : "") + name
         if changed {
             closePeek()

@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for Plinth Chromium
+about: Suggest an idea for Lintel
 labels: enhancement
 ---
 

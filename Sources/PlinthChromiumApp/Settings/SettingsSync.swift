@@ -13,13 +13,13 @@ struct SyncSettingsView: View {
         let on = app.sync != nil
         // Why the switch can't turn on, when it can't.
         let blocked = SyncGate.state(enabled: true, containers: app.isScratchProfile ? nil : SyncGate.entitledContainers())
-        SettingsPage(title: "iCloud", subtitle: "Share pins, the shelf, history and open pages with Plinth on your other Macs and your iPhone, through your iCloud account.") {
+        SettingsPage(title: "iCloud", subtitle: "Share pins, the shelf, history and open pages with Lintel on your other Macs, through your iCloud account.") {
             SettingsCard(heading: "Sync") {
                 SettingsToggleRow(title: "iCloud Sync", caption: on ? SyncGate.explanation(app.syncState) : (app.canSync ? SyncGate.explanation(.off) : "Off."),
                                   isOn: Binding(get: { app.sync != nil }, set: { app.setSyncEnabled($0); revision += 1 }))
                 if !app.canSync {
                     SettingsDivider()
-                    SettingsNote(text: SyncGate.explanation(blocked) + " See docs/icloud-sync.md in the Plinth Chromium repository.", tone: .warning)
+                    SettingsNote(text: SyncGate.explanation(blocked) + " See docs/icloud-sync.md in Lintel's repository.", tone: .warning)
                 }
                 if on, let error = app.sync?.lastError {
                     SettingsDivider()

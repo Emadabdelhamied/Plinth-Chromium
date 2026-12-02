@@ -40,7 +40,7 @@ struct ShareCardView: View {
                 }
                 .frame(width: 420, height: 420)
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("PLINTH").font(.system(size: 30, weight: .semibold)).tracking(5).foregroundStyle(ink.opacity(0.6))
+                    Text(Brand.name.uppercased()).font(.system(size: 30, weight: .semibold)).tracking(5).foregroundStyle(ink.opacity(0.6))
                     Text(content.level.name).font(.system(size: 104, weight: .bold)).tracking(-4).foregroundStyle(ink)
                     Text("Level \(content.level.number)  ·  \(content.points.formatted()) points")
                         .font(.system(size: 38, weight: .medium)).foregroundStyle(ink.opacity(0.85))
@@ -48,7 +48,8 @@ struct ShareCardView: View {
                         Text("\(content.streak)-day streak").font(.system(size: 30, weight: .medium)).foregroundStyle(ink.opacity(0.65))
                     }
                     Spacer().frame(height: 18)
-                    Text("getplinth.dev").font(.system(size: 30, weight: .medium)).foregroundStyle(ink.opacity(0.7))
+                    Text(Brand.homePageText).font(.system(size: 30, weight: .medium)).foregroundStyle(ink.opacity(0.7))
+                        .lineLimit(1).minimumScaleFactor(0.6)
                 }
             }
             .padding(.horizontal, 90)
@@ -80,12 +81,12 @@ struct ShareCardView: View {
 
     /// A folder of its own in the temporary directory, one subfolder per share, so two shares never
     /// touch each other's file.
-    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Plinth Share Cards", isDirectory: true) }
+    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Lintel Share Cards", isDirectory: true) }
 
     static func fileURL(for content: ShareCardContent) -> URL? {
         guard let data = pngData(content) else { return nil }
         let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let url = dir.appendingPathComponent("Plinth level \(content.level.number).png")
+        let url = dir.appendingPathComponent("Lintel level \(content.level.number).png")
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)

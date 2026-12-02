@@ -1,6 +1,6 @@
-# Contributing to Plinth Chromium
+# Contributing to Lintel
 
-Thanks for helping. Plinth Chromium is a small, opinionated browser, so changes that keep it calm and simple are the easiest to accept.
+Thanks for helping. Lintel (a fork of Plinth Chromium) is a small, opinionated browser, so changes that keep it calm and simple are the easiest to accept.
 
 ## Before you start
 
@@ -26,7 +26,7 @@ If `swift` can't find the SDK, prefix commands with `DEVELOPER_DIR=/Applications
 Build the app with `Scripts/bundle.sh`. Run it on a throwaway profile, so your own browsing data is never touched:
 
 ```bash
-PLINTH_STORAGE=/tmp/plinth-chromium-dev "build/Plinth Chromium.app/Contents/MacOS/Plinth Chromium"
+PLINTH_STORAGE=/tmp/lintel-dev "build/Lintel.app/Contents/MacOS/Lintel"
 ```
 
 Chromium allows only one running copy per profile, so give each test run its own `PLINTH_STORAGE` folder. The README lists the other development switches.

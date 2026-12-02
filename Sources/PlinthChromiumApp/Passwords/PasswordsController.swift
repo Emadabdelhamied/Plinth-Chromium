@@ -36,8 +36,8 @@ final class PasswordsController {
     /// Scripted test launches: the answer the save prompt gives without showing.
     var debugAnswer: SaveChoice?
 
-    /// The Keychain service Plinth Chromium keeps logins under (the Mac app uses its own).
-    static let keychainService = "app.plinth.chromium.passwords"
+    /// The Keychain service Lintel keeps logins under (Plinth Chromium and the Plinth Mac app use their own).
+    static let keychainService = "io.github.emadabdelhamied.lintel.passwords"
 
     /// `testing` (a throwaway PLINTH_STORAGE profile) keeps logins in memory, away from the Keychain.
     init(app: ChromiumApp, storageDirectory: URL, testing: Bool, authenticator: Authenticating = DeviceAuthenticator()) {
@@ -146,7 +146,7 @@ final class PasswordsController {
         do {
             try Data(ApplePasswordsCSV.export(logins).utf8).write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        } catch { return .failed("Plinth couldn't write the file.") }
+        } catch { return .failed("Lintel couldn't write the file.") }
         preferences.markInApplePasswords(summaries)
         openApplePasswords()
         return .sent(logins.count)
@@ -187,7 +187,7 @@ final class PasswordsModel {
 
     func reload() {
         do { logins = try vault.list(); error = nil }
-        catch { self.error = "Plinth couldn't read the Keychain right now." }
+        catch { self.error = "Lintel couldn't read the Keychain right now." }
     }
 }
 

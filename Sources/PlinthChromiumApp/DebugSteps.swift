@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import PlinthModel
 import PlinthFade
 import PlinthSidebar
@@ -12,6 +13,11 @@ import PlinthSidebar
 /// split · layout dock|sidebar · collapse · command · shelf · close · state ·
 /// js <script> · readtext · dwell <s> · meaning <query> · restore · card · clickcard · mini <url> · promote · promotekey ·
 /// minikey · eval <expr> · zoom [in|out|reset] · setting <name> on|off · private <url> · quit
+///
+/// Ask and the model server: ask [question] · askstate · askwait <s> · localmodel [s] ·
+/// modelset server <url>|model <name>|outside on|off|summaries on|off|key <key>
+///
+/// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh)
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
@@ -43,6 +49,24 @@ enum DebugSteps {
                 await run(parts[0], arg, app)
             }
         }
+    }
+
+    /// The SwiftUI marks (sidebar and About, and the welcome guide's, finished and half built), as PNGs.
+    private static func renderMarks(to folder: URL) throws {
+        func save(_ view: some View, _ name: String, dark: Bool) throws {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, dark ? .dark : .light))
+            renderer.scale = 2
+            guard let tiff = renderer.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { return }
+            try png.write(to: folder.appending(path: name))
+        }
+        try save(LintelMarkView(size: 120, tile: true).padding(10).background(Color.white), "mark-tile.png", dark: false)
+        try save(LintelMarkView(size: 120).padding(10).background(Color.white), "mark-light.png", dark: false)
+        try save(LintelMarkView(size: 120).padding(10).background(Color(white: 0.12)), "mark-dark.png", dark: true)
+        try save(WelcomeMark(dark: false, size: 120).padding(10).background(Color.white), "welcome-light.png", dark: false)
+        try save(WelcomeMark(dark: true, size: 120).padding(10).background(Color(white: 0.12)), "welcome-dark.png", dark: true)
+        try save(WelcomeMark(dark: false, size: 120, posts: 1, beam: 0.5, sky: 0, sun: 0).padding(10).background(Color.white),
+                 "welcome-building.png", dark: false)
     }
 
     static func log(_ text: String) {
@@ -104,6 +128,46 @@ enum DebugSteps {
         case "ask":
             app.keyController?.openAsk()
             if !arg.isEmpty { app.keyController?.ask(arg) }
+        case "askwait":
+            // Waits (at most <s> seconds) for the answer to finish streaming, then logs it as askstate does.
+            let deadline = Date().addingTimeInterval(Double(arg) ?? 60)
+            while app.keyController?.chrome.askStreaming == true, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            await run("askstate", "", app)
+        case "askstate":
+            let chrome = app.keyController?.chrome
+            log("askstate: streaming=\(chrome?.askStreaming ?? false) message=\(chrome?.askMessage ?? "-") "
+                + "answer=\(chrome?.askAnswer.replacingOccurrences(of: "\n", with: " ") ?? "-")")
+        case "localmodel":
+            // Looks again (after waiting <s> seconds, if given) and logs the local model's status.
+            app.localModel?.recheck()
+            try? await Task.sleep(for: .seconds(Double(arg) ?? 1))
+            log("localmodel: \(app.localModel.map { "\($0.status)" } ?? "none") ai=\(app.ai.availability) "
+                + "outside=\(app.modelServerOutside ?? "-") summaries=\(app.summariesMayUseModel)")
+        case "exporticon":
+            // exporticon <folder>: Lintel.iconset and a picture of each colourway (Scripts/dev/make-icon.sh),
+            // and the in-app marks rendered offscreen (no screen recording needed to look at them).
+            do {
+                let folder = URL(fileURLWithPath: arg, isDirectory: true)
+                try AppIconRenderer.exportIconSet(to: folder)
+                try renderMarks(to: folder)
+                log("exporticon: \(arg)")
+            } catch { log("exporticon: failed: \(error.localizedDescription)") }
+        case "modelset":
+            // modelset server <url> | model <name> | outside on|off | summaries on|off | key <key>. The key is never logged.
+            guard let local = app.localModel else { log("modelset: no model server"); return }
+            let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            let what = parts.first ?? "", value = parts.count > 1 ? parts[1] : ""
+            switch what {
+            case "server": local.update { $0.server = value }
+            case "model": local.update { $0.model = value }
+            case "outside": local.update { $0.allowsOutside = value == "on" }
+            case "summaries": local.update { $0.summariesOutside = value == "on" }
+            case "key": local.setAPIKey(value)
+            default: log("modelset: unknown setting \(what)"); return
+            }
+            log("modelset: \(what) \(what == "key" ? (value.isEmpty ? "removed" : "set") : value)")
         case "close":
             app.keyController?.dismissPanel()
         case "js":
@@ -180,7 +244,7 @@ enum DebugSteps {
                 store.recordDwell(page, seconds: Double(arg) ?? 40)
                 app.indexForMeaningIfNeeded(page)
             }
-            log("dwell: ai=\(app.ai.availability) indexed=\(app.indexedHistory.count)")
+            log("dwell: ai=\(app.ai.availability) meaning=\(app.ai.canSearchByMeaning) indexed=\(app.indexedHistory.count)")
         case "meaning":
             let raw = await app.ai.semanticSearch(arg, limit: 8)
             log("raw '\(arg)': " + raw.map { "\($0.title)=\(String(format: "%.2f", $0.score))" }.joined(separator: ", "))

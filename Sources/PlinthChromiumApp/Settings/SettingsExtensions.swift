@@ -20,7 +20,7 @@ struct ExtensionsSettingsView: View {
         let window = window
         let state = window.flatMap { app.extensions.profile(for: $0) }
         let installed = state?.items ?? []
-        SettingsPage(title: "Extensions", subtitle: "Plinth runs extensions from the Chrome Web Store.") {
+        SettingsPage(title: "Extensions", subtitle: "Lintel runs extensions from the Chrome Web Store.") {
             SettingsCard(heading: installed.isEmpty ? "Installed" : "Installed (\(installed.count))") {
                 if installed.isEmpty {
                     SettingsNote(text: window == nil

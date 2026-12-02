@@ -211,7 +211,7 @@ struct ExtensionsCardPicture: View {
         }
         .frame(width: 440, height: 220)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Extensions listed under the puzzle-piece button, with a sign-in window floating over Plinth")
+        .accessibilityLabel("Extensions listed under the puzzle-piece button, with a sign-in window floating over Lintel")
     }
 
     private func menu(_ p: PanelPalette) -> some View {

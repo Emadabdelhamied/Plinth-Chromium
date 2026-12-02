@@ -98,8 +98,8 @@ struct SettingsSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                PlinthMarkView(size: 22)
-                Text("Plinth").font(Brand.display(17))
+                LintelMarkView(size: 22)
+                Text("Lintel").font(Brand.display(17))
             }
             .padding(.leading, 10).padding(.bottom, 10)
             Text("Settings").font(Brand.display(11, weight: .bold)).tracking(0.8).textCase(.uppercase)

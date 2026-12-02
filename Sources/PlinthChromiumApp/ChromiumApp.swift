@@ -54,6 +54,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored var loyalty: LoyaltyController!
     /// On-device AI: resume card summaries and semantic history (see SemanticHistory.swift).
     @ObservationIgnored var ai: AIService!
+    /// The local model server Ask and summaries use when Apple's model can't run (LocalModel/).
+    /// Nil with PLINTH_AI=fake.
+    @ObservationIgnored var localModel: LocalModelSetup?
     /// Ends the Undo window after "Clear all" on the shelf (ShelfAndSuggestions.swift).
     @ObservationIgnored var shelfUndoTask: Task<Void, Never>?
     /// Pictures of pages for the shelf (Snapshots.swift).
@@ -110,8 +113,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         // Test profiles (PLINTH_STORAGE) skip the Keychain prompt for Chromium's cookie key.
         guard PCEFRuntime.start(withCachePath: cefRoot, mockKeychain: env["PLINTH_STORAGE"] != nil) else {
             let alert = NSAlert()
-            alert.messageText = "Plinth couldn’t start Chromium."
-            alert.informativeText = "The Chromium Embedded Framework is missing or damaged. Reinstall Plinth."
+            alert.messageText = "Lintel couldn’t start Chromium."
+            alert.informativeText = "The Chromium Embedded Framework is missing or damaged. Reinstall Lintel."
             alert.runModal()
             exit(1)
         }
@@ -134,7 +137,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     static func storageDirectory(_ env: [String: String]) -> URL {
         if let path = env["PLINTH_STORAGE"] { return URL(fileURLWithPath: path, isDirectory: true) }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Plinth Chromium", isDirectory: true)
+            .appendingPathComponent(Brand.name, isDirectory: true)
     }
 
     init(storage: URL) {

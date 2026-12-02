@@ -91,10 +91,10 @@ public enum ImportService {
             } else {
                 let skipped = visits.count - report.historyImported
                 if skipped > 0 {
-                    report.notes.append("\(skipped) visit\(skipped == 1 ? " was" : "s were") skipped because Plinth already had \(skipped == 1 ? "it" : "them") or was over its limit.")
+                    report.notes.append("\(skipped) visit\(skipped == 1 ? " was" : "s were") skipped because Lintel already had \(skipped == 1 ? "it" : "them") or was over its limit.")
                 }
                 if visits.count >= historyLimit {
-                    report.notes.append("Plinth keeps the newest \(historyLimit.formatted()) history entries, so older visits were left out.")
+                    report.notes.append("Lintel keeps the newest \(historyLimit.formatted()) history entries, so older visits were left out.")
                 }
             }
         }

@@ -76,13 +76,13 @@ enum Failures {
     static func denied(_ source: ImportSource) -> ImportFailure {
         switch source {
         case .safari:
-            return ImportFailure(kind: .permissionDenied, message: "macOS keeps Safari's data private. To import it, allow Plinth in System Settings > Privacy & Security > Full Disk Access, then try again.")
+            return ImportFailure(kind: .permissionDenied, message: "macOS keeps Safari's data private. To import it, allow Lintel in System Settings > Privacy & Security > Full Disk Access, then try again.")
         default:
-            return ImportFailure(kind: .permissionDenied, message: "macOS wouldn't let Plinth read \(source.displayName)'s data. Allow Plinth in System Settings > Privacy & Security > Full Disk Access, then try again.")
+            return ImportFailure(kind: .permissionDenied, message: "macOS wouldn't let Lintel read \(source.displayName)'s data. Allow Lintel in System Settings > Privacy & Security > Full Disk Access, then try again.")
         }
     }
     static func unreadable(_ source: ImportSource, _ what: String) -> ImportFailure {
-        ImportFailure(kind: .unreadable, message: "Plinth couldn't read \(source.displayName)'s \(what). The file may be damaged or in a format Plinth doesn't know.")
+        ImportFailure(kind: .unreadable, message: "Lintel couldn't read \(source.displayName)'s \(what). The file may be damaged or in a format Lintel doesn't know.")
     }
 }
 

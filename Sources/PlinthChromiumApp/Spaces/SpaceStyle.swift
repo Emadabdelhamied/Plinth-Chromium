@@ -6,7 +6,7 @@ import PlinthModel
 enum SpaceStyle {
     /// The colours the editor offers, brand first.
     static let swatches: [(name: String, hex: String)] = [
-        ("Plinth blue", "#2F5BEA"), ("Sky", "#6FA8FF"), ("Peach", "#FF9E6B"), ("Apricot", "#F2B441"),
+        ("Lintel blue", "#2F5BEA"), ("Sky", "#6FA8FF"), ("Peach", "#FF9E6B"), ("Apricot", "#F2B441"),
         ("Coral", "#EA5A6B"), ("Rose", "#D957A8"), ("Violet", "#8A63E8"), ("Teal", "#1FA7A0"),
         ("Moss", "#4F9A55"), ("Slate", "#64748B"), ("Clay", "#B0714F"), ("Ink", "#3A3A36"),
     ]

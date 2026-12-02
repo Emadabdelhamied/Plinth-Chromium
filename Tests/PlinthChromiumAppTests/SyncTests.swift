@@ -20,11 +20,13 @@ import PlinthSync
         #expect(SyncGate.explanation(.needsSignedBuild).hasPrefix("iCloud needs a signed build"))
     }
 
-    @Test func onlyPlinthsContainerWillDo() {
+    @Test func onlyLintelsContainerWillDo() {
         #expect(SyncGate.state(enabled: true, containers: ["iCloud.com.example.other"]) == .wrongContainer(found: ["iCloud.com.example.other"]))
-        #expect(SyncGate.state(enabled: true, containers: ["iCloud.com.example.other", "iCloud.dev.getplinth.Plinth"])
-                == .ready(container: "iCloud.dev.getplinth.Plinth"))
-        #expect(SyncGate.canSync(containers: ["iCloud.dev.getplinth.Plinth"]))
+        #expect(SyncGate.state(enabled: true, containers: ["iCloud.com.example.other", "iCloud.io.github.emadabdelhamied.Lintel"])
+                == .ready(container: "iCloud.io.github.emadabdelhamied.Lintel"))
+        #expect(SyncGate.canSync(containers: ["iCloud.io.github.emadabdelhamied.Lintel"]))
+        // Plinth's own container is someone else's: a fork can't sync through it.
+        #expect(!SyncGate.canSync(containers: ["iCloud.dev.getplinth.Plinth"]))
     }
 
     @Test func theInMemoryServerNeedsNoEntitlement() {

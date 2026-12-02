@@ -113,7 +113,7 @@ final class MiniWindowController: NSObject, NSWindowDelegate, PCEFBrowserDelegat
         window.minSize = NSSize(width: 420, height: 320)
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.title = url.host ?? "Plinth"
+        window.title = url.host ?? "Lintel"
         window.delegate = self
         let root = NSHostingView(rootView: MiniRoot(app: app, chrome: chrome, onPromote: { [weak self] in
             guard let self else { return }
@@ -200,7 +200,7 @@ final class MiniWindowController: NSObject, NSWindowDelegate, PCEFBrowserDelegat
 
     func browser(_ browser: PCEFBrowser, didChangeAddress address: String) {}
     func browser(_ browser: PCEFBrowser, didChangeTitle title: String) {
-        window.title = title.isEmpty ? (URL(string: browser.address)?.host ?? initialURL.host ?? "Plinth") : title
+        window.title = title.isEmpty ? (URL(string: browser.address)?.host ?? initialURL.host ?? "Lintel") : title
     }
     func browser(_ browser: PCEFBrowser, didChangeFaviconURL url: String?) {}
     func browserLoadingStateChanged(_ browser: PCEFBrowser) {}

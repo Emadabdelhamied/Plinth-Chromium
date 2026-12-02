@@ -7,9 +7,9 @@ import Security
 /// provisioning profile that allows it. `Scripts/bundle.sh` signs ad hoc by default, so that build has no
 /// entitlement: sync stays off and Plinth says it needs a signed build, rather than letting CloudKit crash.
 enum SyncGate {
-    /// The container the Mac app syncs through. The Chromium build uses the same one, so both share
-    /// pins, the shelf, history and open pages.
-    static let container = "iCloud.dev.getplinth.Plinth"
+    /// Lintel's own container (Plinth's apps share theirs, which a fork can't use). Builds signed with it
+    /// share pins, the shelf, history and open pages between Macs.
+    static let container = "iCloud.io.github.emadabdelhamied.Lintel"
     static let containerEntitlement = "com.apple.developer.icloud-container-identifiers"
 
     enum State: Equatable {
@@ -50,9 +50,9 @@ enum SyncGate {
         case .off:
             "Off. Turn it on to share pins, the shelf, history and open pages with your other devices."
         case .needsSignedBuild:
-            "iCloud needs a signed build. This copy of Plinth is signed ad hoc, so it has no iCloud entitlement; build it with Scripts/bundle.sh --sign and a provisioning profile to turn sync on."
+            "iCloud needs a signed build. This copy of Lintel is signed ad hoc, so it has no iCloud entitlement; build it with Scripts/bundle.sh --sign and a provisioning profile to turn sync on."
         case .wrongContainer(let found):
-            "This build is signed for \(found.joined(separator: ", ")), not \(container), so it can't reach Plinth's iCloud data."
+            "This build is signed for \(found.joined(separator: ", ")), not \(container), so it can't reach Lintel's iCloud data."
         case .ready:
             "On. Pins, the shelf, history and open pages sync through your iCloud account."
         case .inMemory:
