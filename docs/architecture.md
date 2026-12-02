@@ -166,6 +166,13 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
 - **No Chromium sandbox** (`no_sandbox`). Releases (`Scripts/release.sh`) are Developer ID signed with the
   hardened runtime, notarized, and update with Sparkle from the public repo brandonzalcman/plinth-chromium-releases.
 - On-device AI (Foundation Models, as on the Mac) drives semantic history and the resume card's summary.
+  Semantic history needs only NaturalLanguage's sentence embedder, so it also works where Apple's model can't
+  run (Intel Macs, or Apple Intelligence off). There, Ask and the summaries use a model server that speaks
+  the OpenAI chat API (`LocalModel/`, Settings → On-device AI). By default only a server on this Mac is used
+  (Ollama, llama.cpp's server, LM Studio), so page text never leaves it. A service outside this Mac needs the
+  person to allow it, an https address and an API key (kept in the Keychain), and nothing is sent to it until
+  all three are there. Ask then sends the page's text there, and the settings page says so. Resume card
+  summaries go there only if the person allows that too, since they are made without being asked.
   Page text comes from the shared reader script, evaluated in the page's main frame by Plinth's renderer
   helper (`-[PCEFBrowser evaluateJavaScript:completion:]`, a process message to `PlinthChromiumHelper`),
   with Chromium's plain text as a fallback. Unlike WebKit's isolated content world, it runs in the page's

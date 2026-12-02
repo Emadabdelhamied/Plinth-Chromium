@@ -23,10 +23,31 @@ enum SemanticIndexing {
 }
 
 extension ChromiumApp {
-    /// Sets up on-device AI in this app's storage folder, as `AppController` does.
+    /// Sets up on-device AI in this app's storage folder, as `AppController` does, with a local model
+    /// server for Ask and summaries when this Mac can't run Apple's model (Intel Macs). PLINTH_AI=fake
+    /// uses the package's fakes.
     func setUpAI() {
-        ai = AIService.makeDefault(storageDirectory: storageDirectory)
+        if ProcessInfo.processInfo.environment["PLINTH_AI"]?.lowercased() == "fake" {
+            ai = AIService.makeDefault(storageDirectory: storageDirectory)
+        } else {
+            // Scratch profiles keep API keys in memory, away from the Keychain (as passwords do).
+            let keys: ModelServerKeyStoring = isScratchProfile ? InMemoryModelServerKeys() : KeychainModelServerKeys()
+            let local = LocalModelSetup(directory: storageDirectory, keys: keys)
+            local.onStatusChange = { [weak self] in self?.localModelChanged() }
+            localModel = local
+            ai = AIService(storageDirectory: storageDirectory,
+                           generator: PreferredGenerator(primary: FoundationModelsGenerator(), fallback: local.generator),
+                           embedder: NaturalLanguageEmbedder())
+        }
         applyAISettings(settings.value)
+    }
+
+    /// The local model came or went: the AI's availability, and Ask's message where it shows one.
+    func localModelChanged() {
+        ai.refreshAvailability()
+        for controller in allControllers where controller.chrome.askMessage != nil && !controller.chrome.askStreaming {
+            controller.chrome.askMessage = BrowserWindowController.askMessage(for: ai.availability)
+        }
     }
 
     func applyAISettings(_ value: AppSettings) {

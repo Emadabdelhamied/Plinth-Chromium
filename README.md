@@ -134,6 +134,8 @@ swift test
 | `PLINTH_LOAD_EXTENSION=<folder>` | Load an unpacked extension (try `Tests/Fixtures/test-extension`) |
 | `PLINTH_IMPORT_HOME=<folder>` | Point import at fixture browser data |
 | `PLINTH_SYNC=memory` | Sync with an in-memory server instead of iCloud |
+| `PLINTH_LOCAL_MODEL_URL=<url>` | The local model server for Ask and summaries when Apple's model can't run (default `http://localhost:11434/v1`, Ollama) |
+| `PLINTH_LOCAL_MODEL=<name>` | The model to ask on that server (default: the first one it lists) |
 | `PLINTH_WELCOME=0` | Skip the welcome guide |
 | `PLINTH_CEF_LOG=1` | Log CEF's lifecycle |
 | `PLINTH_STEPS="wait 3; open https://example.com; state; quit"` | Run scripted steps, logged as `[steps]` lines (see `Sources/PlinthChromiumApp/DebugSteps.swift`) |

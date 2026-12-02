@@ -54,6 +54,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored var loyalty: LoyaltyController!
     /// On-device AI: resume card summaries and semantic history (see SemanticHistory.swift).
     @ObservationIgnored var ai: AIService!
+    /// The local model server Ask and summaries use when Apple's model can't run (LocalModel/).
+    /// Nil with PLINTH_AI=fake.
+    @ObservationIgnored var localModel: LocalModelSetup?
     /// Ends the Undo window after "Clear all" on the shelf (ShelfAndSuggestions.swift).
     @ObservationIgnored var shelfUndoTask: Task<Void, Never>?
     /// Pictures of pages for the shelf (Snapshots.swift).

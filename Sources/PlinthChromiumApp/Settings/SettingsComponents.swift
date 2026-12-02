@@ -253,17 +253,20 @@ struct SettingsMenuPicker<Value: Hashable>: View {
     }
 }
 
-/// A rounded text field in the style of the command bar.
+/// A rounded text field in the style of the command bar. `secure` hides what is typed (keys).
 struct SettingsTextField: View {
     var label: String
     var placeholder: String
     @Binding var text: String
     var width: CGFloat = 260
+    var secure = false
     @Environment(\.settingsTheme) private var t
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        TextField(placeholder, text: $text)
+        Group {
+            if secure { SecureField(placeholder, text: $text) } else { TextField(placeholder, text: $text) }
+        }
             .textFieldStyle(.plain)
             .font(.system(size: 12.5))
             .foregroundStyle(t.p.primary)

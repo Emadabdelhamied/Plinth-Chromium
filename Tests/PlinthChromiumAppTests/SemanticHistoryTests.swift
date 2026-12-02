@@ -95,6 +95,10 @@ import PlinthReader
         #expect(AISettingsView.availabilityText(.unavailable(reason: reason), canSearchByMeaning: false)
                 == "Not available on this Mac right now: \(reason)")
         #expect(AISettingsView.availabilityText(.available, canSearchByMeaning: true) == "Ready on this Mac.")
+        #expect(AISettingsView.availabilityText(.available, canSearchByMeaning: true, serverModel: "qwen2.5:1.5b")
+                == "Ready on this Mac, with the local model qwen2.5:1.5b.")
+        #expect(AISettingsView.availabilityText(.available, canSearchByMeaning: true, serverModel: "llama-3.1-8b", outsideHost: "api.groq.com")
+                == "Ready, with llama-3.1-8b at api.groq.com.")
         #expect(AISettingsView.availabilityText(.turnedOff, canSearchByMeaning: false).hasPrefix("Off."))
     }
 }
