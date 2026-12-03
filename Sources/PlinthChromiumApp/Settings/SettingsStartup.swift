@@ -13,7 +13,7 @@ struct StartupSettingsView: View {
             SettingsCard(heading: "When Lintel opens") {
                 SettingsRow(title: "Start with", caption: settings.value.startup == .restoreLastSession
                             ? "Your windows and pages come back as you left them."
-                            : "Open pages go to the shelf and you start with an empty window.") {
+                            : "Lintel opens on Home, with nothing open. Your open pages go to the shelf.") {
                     SettingsSegmented(label: "Start with",
                                       options: [(StartupBehavior.restoreLastSession, "Last session"), (.startFresh, "Fresh start")],
                                       selection: settings.binding(\.startup))

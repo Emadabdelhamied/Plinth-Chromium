@@ -18,7 +18,7 @@ extension BrowserWindowController {
     /// to rename, move or remove it; ⌘D again while the card is up closes it.
     func bookmarkCurrentPage() {
         if case .bookmark = chrome.panel { dismissPanel(); return }
-        guard let id = app.store.window(windowID)?.selectedPageID, let page = app.store.page(id),
+        guard let id = app.shownSelection(in: windowID), let page = app.store.page(id),
               let added = app.bookmarks.add(title: page.rawTitle.isEmpty ? page.name : page.rawTitle, url: page.url) else {
             NSSound.beep() // no page, or one that is not a web address
             return

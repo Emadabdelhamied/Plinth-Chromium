@@ -11,13 +11,19 @@ import PlinthStore
 final class Recorder: PageNavigating, WindowPanels {
     var calls: [String] = []
     var hasNoPanel = true
+    /// Pages that are not open (a pin whose tab was closed); every other page is.
+    var closed = Set<PageID>()
+    var isOnHome = false
     func goBack(_ page: PageID) { calls.append("back") }
     func goForward(_ page: PageID) { calls.append("forward") }
     func reload(_ page: PageID) { calls.append("reload") }
     func stopLoading(_ page: PageID) { calls.append("stop") }
+    func isOpen(_ page: PageID) -> Bool { !closed.contains(page) }
     func openCommandBar(newPage: Bool) { calls.append(newPage ? "command:new" : "command:edit") }
     func toggleShelf() { calls.append("shelf") }
     func toggleDownloads() { calls.append("downloads") }
+    func goHome() { isOnHome = true; calls.append("home") }
+    func leaveHome() { isOnHome = false; calls.append("leavehome") }
 }
 
 @MainActor
@@ -155,6 +161,53 @@ final class Recorder: PageNavigating, WindowPanels {
         store.select(b, in: window)
         send(.closePage(b))
         #expect(selected == pin)
+    }
+
+    @Test func closingTheLastPageNeverReturnsToAPinWhoseTabWasClosed() {
+        open("https://pin.com/")
+        send(.pinSite(site("pin.com").id))
+        let pin = store.pins[0].page.id
+        let b = open("https://b.com/")
+        store.select(pin, in: window)
+        store.select(b, in: window)
+        rec.closed = [pin]
+        send(.closePage(b))
+        // Nothing open is left: the window has no page, so it shows Home.
+        #expect(selected == nil)
+    }
+
+    @Test func closingAPageSkipsClosedPinsForOneStillOpen() {
+        let a = open("https://a.com/")
+        open("https://pin.com/")
+        send(.pinSite(site("pin.com").id))
+        let pin = store.pins[0].page.id
+        let c = open("https://c.com/")
+        store.select(a, in: window)
+        store.select(pin, in: window)
+        store.select(c, in: window)
+        rec.closed = [pin]
+        send(.closePage(c))
+        #expect(selected == a)
+    }
+
+    @Test func onHomeTheHiddenPageIsNotTheCurrentOne() {
+        open("https://pin.com/")
+        send(.pinSite(site("pin.com").id))
+        let pin = store.pins[0]
+        store.selectPin(pin.id, in: window)
+        rec.isOnHome = true
+        // Clicking it shows it again, rather than opening the address editor for a page you can't see.
+        send(.selectPin(pin.id))
+        #expect(rec.calls == ["leavehome"])
+        #expect(!rec.isOnHome)
+        #expect(selected == pin.page.id)
+    }
+
+    @Test func onHomeBackAndReloadDoNothing() {
+        open("https://a.com/")
+        rec.isOnHome = true
+        send(.goBack); send(.reload)
+        #expect(rec.calls.isEmpty)
     }
 
     @Test func closingAPageInTheBackgroundKeepsTheSelection() {

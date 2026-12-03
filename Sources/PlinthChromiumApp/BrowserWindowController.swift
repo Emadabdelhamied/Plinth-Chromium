@@ -172,8 +172,10 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
                 && point.x > 110 + CGFloat(app.store.spaces.count) * 30 + 110
         case .sidebar:
             let column = geometry.sidebarColumnWidth
-            // Over the page's top margin, or the sidebar's header between the traffic lights and its buttons.
-            return point.x > column || (point.x > 76 && point.x < column - 130)
+            // Over the page's top margin, or the sidebar's header between the traffic lights and its buttons
+            // (only the collapse button when back, forward and reload sit above the page).
+            let buttons: CGFloat = geometry.showsAddressStrip ? 40 : 130
+            return point.x > column || (point.x > 76 && point.x < column - buttons)
         }
     }
 
@@ -226,8 +228,9 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     }
 
     /// The pages to show, left to right: the selected page, and its split partner when the split is on.
+    /// None on Home.
     private func pagesToShow() -> (ids: [PageID], fraction: Double) {
-        guard let state = app.store.window(windowID), let selected = state.selectedPageID else { return ([], 0.5) }
+        guard let state = app.store.window(windowID), let selected = app.shownSelection(in: windowID) else { return ([], 0.5) }
         guard let split = state.split, split.contains(selected) else { return ([selected], 0.5) }
         let order = BarOrder.pageOrder(pins: app.store.pins(in: windowID), sites: state.sites)
         let leadingFirst = (order.firstIndex(of: split.leading) ?? 0) <= (order.firstIndex(of: split.trailing) ?? 0)
@@ -238,6 +241,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     func refreshContent() {
         // A store change that lands after Quit began would make a fresh browser that nothing then closes.
         guard !app.isTerminating else { return }
+        app.dropStaleHome(windowID)
         let (ids, fraction) = pagesToShow()
         let size = contentSize
         let g = geometry
@@ -279,7 +283,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         for id in chrome.attached.keys where !ids.contains(id) { chrome.attached[id] = nil }
         app.nativeVideo.refreshAll()
 
-        let name = app.store.window(windowID)?.selectedPageID.flatMap { app.store.page($0)?.name } ?? "Lintel"
+        let name = app.shownSelection(in: windowID).flatMap { app.store.page($0)?.name } ?? "Lintel"
         window.title = (isPrivate ? "Private — " : "") + name
         if changed {
             closePeek()
@@ -400,6 +404,12 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
 
     var hasNoPanel: Bool { chrome.panel == .none }
 
+    // MARK: Home (Home.swift)
+
+    var isOnHome: Bool { app.isOnHome(windowID) }
+    func goHome() { app.goHome(in: windowID) }
+    func leaveHome() { app.leaveHome(windowID) }
+
     func showPanel(_ panel: WindowChrome.Panel) {
         if chrome.flyoutOpen { chrome.flyoutOpen = false }
         if panel != .none { closePeek() }
@@ -409,7 +419,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     }
 
     func openCommandBar(newPage: Bool) {
-        let current = newPage ? "" : (app.store.window(windowID)?.selectedPageID.flatMap { app.store.page($0)?.url.absoluteString } ?? "")
+        let current = newPage ? "" : (app.shownSelection(in: windowID).flatMap { app.store.page($0)?.url.absoluteString } ?? "")
         showPanel(.command(text: current, newPage: newPage))
     }
 
@@ -439,7 +449,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
 
     func submit(_ submission: CommandSubmission) {
         let store = app.store!
-        let selected = store.window(windowID)?.selectedPageID
+        // On Home nothing is replaced: what is typed opens a new page.
+        let selected = app.shownSelection(in: windowID)
         dismissPanel()
         switch submission {
         case .text(let text, let newPage):
@@ -464,13 +475,13 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
             store.recordSuggestionPick(result)
             switch result.target {
             case .openPage(let page, let otherWindow):
-                store.select(page, in: otherWindow)
+                app.choose(page, in: otherWindow)
                 if otherWindow != windowID { bringForward(otherWindow) }
             case .pin(let pin):
                 if isPrivate, let url = store.url(of: result.target) {
                     open(url, newPage: true, replacing: selected)
-                } else {
-                    store.selectPin(pin, in: windowID)
+                } else if let page = store.pins.first(where: { $0.id == pin })?.page.id {
+                    app.choose(page, in: windowID)
                 }
             case .shelf(let entry, let page):
                 if isPrivate {

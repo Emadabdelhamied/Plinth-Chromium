@@ -45,6 +45,9 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
     private(set) var progress: [PageID: Double] = [:]
     /// Where a discarded page opens when it is next shown, instead of its last address (a pin's home).
     private(set) var reopenAt: [PageID: URL] = [:]
+    /// Pages whose browser was closed while they stay open (asleep, or moved to another profile). They
+    /// load again when shown, and count as open meanwhile (`isOpen`).
+    private(set) var asleep = Set<PageID>()
 
     init(siteKey: @escaping (URL) -> SiteKey) { self.siteKey = siteKey }
 
@@ -69,6 +72,7 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
             adopted.close()
         }
         let url = reopenAt.removeValue(forKey: page.id) ?? page.url
+        asleep.remove(page.id)
         let b = PCEFBrowser(url: url.absoluteString, profile: profile, delegate: self)
         register(b, as: page.id)
         return b
@@ -76,10 +80,27 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
 
     /// Unloads a page that stays in the store (a pin's "Close Tab"): its browser goes, and the page
     /// opens at `url` the next time it is shown. The store isn't told, so the page and its place stay.
+    /// It is no longer open (`isOpen`).
     func discard(_ id: PageID, reopeningAt url: URL) {
         close(id)
         reopenAt[id] = url
     }
+
+    /// Closes a page's browser while the page stays open (`isOpen`): it is asleep, or changing profile,
+    /// and loads again at its address when it is next shown.
+    func unload(_ id: PageID) {
+        guard browsers[id] != nil else { return }
+        close(id)
+        asleep.insert(id)
+    }
+
+    /// The page has a browser, or is asleep (`unload`). A pin's page closed with "Close Tab", or not
+    /// opened since launch, is neither.
+    func isOpen(_ id: PageID) -> Bool { browsers[id] != nil || asleep.contains(id) }
+
+    /// A page with no browser that should open somewhere else when it is next shown (a closed pin sent
+    /// back to its home page), rather than be loaded now.
+    func setReopenAt(_ url: URL, for id: PageID) { reopenAt[id] = url }
 
     private func register(_ b: PCEFBrowser, as id: PageID) {
         browsers[id] = b
@@ -114,6 +135,7 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
 
     /// Closes a page's browser (the page itself is gone, or put on the shelf).
     func close(_ id: PageID) {
+        asleep.remove(id)
         guard let b = browsers.removeValue(forKey: id) else { return }
         closing.insert(ObjectIdentifier(b))
         progress[id] = nil

@@ -74,6 +74,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
 
     /// Bumped whenever a page's loading state changes, so the chrome redraws its buttons and progress.
     var loadingTick = 0
+    /// Windows on Home, each with the selected page Home hides (Home.swift).
+    var homeHides: [WindowID: PageID] = [:]
     /// The accent choice, observed so the chrome follows a change in Settings.
     var accentChoice = AccentChoice.blue
 
@@ -217,6 +219,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         }
         NSApp.mainMenu = MainMenu.build(app: self)
 
+        setUpHomeAtLaunch(freshStart: settings.value.startup == .startFresh)
         scheduleFade()
         // A profile with no windows yet is a new one: it gets the welcome guide.
         let profileHadWindows = !store.windows.isEmpty
@@ -311,9 +314,15 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
                           miniWindows: miniWindows.count)
     }
 
-    /// "Close Tab" on a pin (the sidebar's menu): see `ActionRouter.closePinTab`.
+    /// "Close Tab" on a pin (the sidebar's menu, or ⌘W on it): see `ActionRouter.closePinTab`.
     func closePinTab(_ pin: SiteID) {
-        ActionRouter.closePinTab(pin, store: store) { [pool] page, home in pool?.discard(page, reopeningAt: home) }
+        ActionRouter.closePinTab(pin, store: store, shown: { [weak self] in self?.shownSelection(in: $0) },
+                                 isOpen: { [pool] in pool?.isOpen($0) ?? false },
+                                 goHome: { [weak self] in self?.goHome(in: $0) }) { [weak self] page, home in
+            self?.nativeVideo.remove(page)
+            self?.passwords.pageClosed(page)
+            self?.pool.discard(page, reopeningAt: home)
+        }
     }
 
     /// Chromium's "Hold ⌘Q to quit" follows the setting (a browser-wide preference, not a profile's).
@@ -352,6 +361,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         sleepTimer?.invalidate()
         for c in controllers.values { c.closePeek() }
         for c in controllers.values { c.saveFrame() }
+        saveHomeForNextLaunch()
         store.flush()
         bookmarks.flush()
         ShareCard.removeLeftovers()
@@ -461,6 +471,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         case .pagesRestored(let ids, _):
             for id in ids { if let page = store.page(id) { pool.browser(for: page) } }
         case .selectionChanged(let window):
+            dropStaleHome(window)
             controllers[window]?.refreshContent()
             extensions.pageSelectionChanged(window)
         case .spaceChanged(let window):
@@ -469,9 +480,12 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             // The page moved to another profile: its browser goes, and one is made when it's next shown.
             nativeVideo.remove(id)
             passwords.pageClosed(id)
-            pool.close(id)
+            pool.unload(id)
         case .navigate(let id, let url):
-            if let page = store.page(id) {
+            // A pin that isn't open (its tab closed, or not opened yet) only changes where it opens next.
+            if store.pins.contains(where: { $0.page.id == id }), !pool.isOpen(id) {
+                pool.setReopenAt(url, for: id)
+            } else if let page = store.page(id) {
                 let existed = pool.existing(id) != nil
                 pool.browser(for: page)
                 if existed { pool.load(url, in: id) }
@@ -504,7 +518,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         let controller = BrowserWindowController(app: self, windowID: id)
         controllers[id] = controller
         controller.window.makeKeyAndOrderFront(nil)
-        if store.window(id)?.selectedPageID == nil { controller.openCommandBar(newPage: true) }
+        // A new window opens ready to type; at launch, a window with no page just shows Home.
+        if didFinishLaunching, shownSelection(in: id) == nil { controller.openCommandBar(newPage: true) }
     }
 
     func newWindow(isPrivate: Bool = false) {
@@ -558,7 +573,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         noteGroupSuggestionOnScreen(seconds: dwellInterval)
         loyaltyTick()
         guard let id = keyWindowID, let window = store.window(id) else { return }
-        for page in window.visiblePageIDs {
+        // Not a pin hidden by Home.
+        let shown = controllers[id]?.shown ?? []
+        for page in window.visiblePageIDs where shown.contains(page) {
             store.recordDwell(page, seconds: dwellInterval)
             indexForMeaningIfNeeded(page)
         }
@@ -576,12 +593,12 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
 
     private func withSelectedPage(_ body: (PageID) -> Void) {
         // A mini window in front has no page in the store; never reach through to a main window behind it.
-        guard keyMiniWindow == nil, let id = keyWindowID, let page = store.window(id)?.selectedPageID else { return }
+        guard keyMiniWindow == nil, let id = keyWindowID, let page = shownSelection(in: id) else { return }
         body(page)
     }
 
     private func withSelectedSite(_ body: (SiteID) -> Void) {
-        guard let id = keyWindowID, let window = store.window(id), let page = window.selectedPageID,
+        guard let id = keyWindowID, let window = store.window(id), let page = shownSelection(in: id),
               let site = window.site(containing: page) else { return }
         body(site.id)
     }
@@ -598,9 +615,12 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         if let mini = keyMiniWindow { mini.window.performClose(nil); return }
         guard let id = keyWindowID, let controller = controllers[id] else { NSApp.keyWindow?.performClose(nil); return }
         if controller.dismissPanel() || controller.closePeek() { return }
-        if let page = store.window(id)?.selectedPageID, store.window(id)?.page(page) != nil {
-            ActionRouter.closePage(page, in: id, store: store)
+        if let page = shownSelection(in: id), store.window(id)?.page(page) != nil {
+            ActionRouter.closePage(page, in: id, store: store, pages: pool, panels: controller)
+        } else if let page = shownSelection(in: id), let pin = store.pins(in: id).first(where: { $0.page.id == page }) {
+            closePinTab(pin.id)
         } else {
+            // Home: nothing to close but the window.
             controller.window.performClose(nil)
         }
     }
@@ -609,9 +629,27 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         keyController?.window.performClose(nil)
     }
     @objc func menuReopen(_ sender: Any?) { if let id = keyWindowID { store.reopenClosedPage(in: id) } }
-    @objc func menuNextPage(_ sender: Any?) { if let id = keyWindowID { store.selectAdjacent(offset: 1, in: id) } }
-    @objc func menuPreviousPage(_ sender: Any?) { if let id = keyWindowID { store.selectAdjacent(offset: -1, in: id) } }
-    @objc func menuSelectNumbered(_ sender: NSMenuItem) { if let id = keyWindowID { store.selectByShortcut(sender.tag, in: id) } }
+    @objc func menuNextPage(_ sender: Any?) { if let id = keyWindowID { selectAdjacent(offset: 1, in: id) } }
+    @objc func menuPreviousPage(_ sender: Any?) { if let id = keyWindowID { selectAdjacent(offset: -1, in: id) } }
+    @objc func menuSelectNumbered(_ sender: NSMenuItem) {
+        guard let id = keyWindowID else { return }
+        let order = BarOrder.pageOrder(pins: store.pins(in: id), sites: store.visibleSites(in: id))
+        guard sender.tag >= 1, sender.tag <= order.count else { return }
+        choose(order[sender.tag - 1], in: id)
+    }
+
+    /// The next or previous page; from Home, the first or the last.
+    private func selectAdjacent(offset: Int, in id: WindowID) {
+        guard isOnHome(id) else { store.selectAdjacent(offset: offset, in: id); return }
+        let order = BarOrder.pageOrder(pins: store.pins(in: id), sites: store.visibleSites(in: id))
+        if let page = offset > 0 ? order.first : order.last { choose(page, in: id) }
+    }
+
+    /// Selects a page chosen from the menu or the keyboard, leaving Home even for the page it hides.
+    func choose(_ page: PageID, in id: WindowID) {
+        store.select(page, in: id)
+        if isOnHome(id), store.window(id)?.selectedPageID == page { leaveHome(id) }
+    }
     @objc func menuReload(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.browser?.reload(); return }
         withSelectedPage { pool.reload($0) }
@@ -628,14 +666,14 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @objc func menuZoomOut(_ sender: Any?) { withSelectedPage { pool.zoom($0, by: -0.5) } }
     @objc func menuZoomReset(_ sender: Any?) { withSelectedPage { pool.resetZoom($0) } }
     @objc func menuKeepSite(_ sender: Any?) {
-        guard let id = keyWindowID, let window = store.window(id), let page = window.selectedPageID,
+        guard let id = keyWindowID, let window = store.window(id), let page = shownSelection(in: id),
               let site = window.site(containing: page) else { return }
         store.setKept(site.id, !site.isKept)
     }
     @objc func menuPinSite(_ sender: Any?) { withSelectedSite { store.pin(site: $0) } }
     @objc func menuPutAway(_ sender: Any?) { withSelectedSite { store.shelve(site: $0) } }
     @objc func menuSplitWithNext(_ sender: Any?) {
-        guard let id = keyWindowID, let window = store.window(id), let page = window.selectedPageID else { return }
+        guard let id = keyWindowID, let window = store.window(id), let page = shownSelection(in: id) else { return }
         let order = BarOrder.pageOrder(pins: store.pins(in: id), sites: window.sites)
         guard let i = order.firstIndex(of: page), order.count > 1 else { return }
         store.split(page, with: order[(i + 1) % order.count], in: id)
@@ -667,7 +705,7 @@ extension ChromiumApp: NSMenuItemValidation {
              #selector(menuMovePageToSpace(_:)), #selector(menuMoveSiteToSpace(_:)):
             return canUseSpaceMenu(item)
         case #selector(menuBookmarkPage(_:)):
-            return keyMiniWindow == nil && keyWindowID.flatMap { store.window($0)?.selectedPageID } != nil
+            return keyMiniWindow == nil && keyWindowID.flatMap { shownSelection(in: $0) } != nil
         default: break
         }
         return true

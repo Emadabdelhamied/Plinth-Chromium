@@ -27,35 +27,78 @@ import PlinthStore
         return store.pins.first { $0.page.id == page }!
     }
 
+    /// Pages whose tab is closed; every other page is open.
+    final class Pages {
+        var closed = Set<PageID>()
+        var discarded: [(PageID, URL)] = []
+        var home: [WindowID] = []
+    }
+
+    /// "Close Tab" on a pin, as the app does it: the store's selection is what each window shows, a
+    /// discarded page is closed from then on, and Home is recorded.
+    func closeTab(_ pin: PinnedSite, _ pages: Pages) {
+        ActionRouter.closePinTab(pin.id, store: store, shown: { store.window($0)?.selectedPageID },
+                                 isOpen: { !pages.closed.contains($0) }, goHome: { pages.home.append($0) }) { page, url in
+            pages.discarded.append((page, url))
+            pages.closed.insert(page)
+        }
+    }
+
     @Test func theShownPinMakesWayForTheLastPageUsedAndIsUnloaded() {
         let other = open("https://swift.org/")
         let pin = pin("https://example.com/")
         store.selectPin(pin.id, in: window)
         #expect(selected == pin.page.id)
-        var discarded: [(PageID, URL)] = []
-        #expect(ActionRouter.closePinTab(pin.id, store: store) { discarded.append(($0, $1)) })
+        let pages = Pages()
+        closeTab(pin, pages)
         #expect(selected == other)
-        #expect(discarded.map(\.0) == [pin.page.id])
-        #expect(discarded.map(\.1) == [pin.homeURL])
+        #expect(pages.discarded.map(\.0) == [pin.page.id])
+        #expect(pages.discarded.map(\.1) == [pin.homeURL])
+        #expect(pages.home.isEmpty)
         #expect(store.pins.contains { $0.id == pin.id })
     }
 
     @Test func aPinInTheBackgroundIsUnloadedWithoutMovingTheSelection() {
         let pin = pin("https://example.com/")
         let shown = open("https://swift.org/")
-        var discarded: [PageID] = []
-        #expect(ActionRouter.closePinTab(pin.id, store: store) { page, _ in discarded.append(page) })
+        let pages = Pages()
+        closeTab(pin, pages)
         #expect(selected == shown)
-        #expect(discarded == [pin.page.id])
+        #expect(pages.discarded.map(\.0) == [pin.page.id])
     }
 
-    @Test func withNothingElseToShowThePinOnlyGoesHome() {
+    @Test func withNothingElseOpenTheWindowGoesHome() {
         let pin = pin("https://example.com/")
         store.selectPin(pin.id, in: window)
-        var discarded = 0
-        #expect(!ActionRouter.closePinTab(pin.id, store: store) { _, _ in discarded += 1 })
-        #expect(discarded == 0)
-        #expect(selected == pin.page.id)
+        let pages = Pages()
+        closeTab(pin, pages)
+        #expect(pages.home == [window])
+        #expect(pages.discarded.map(\.0) == [pin.page.id])
+    }
+
+    /// The reported bug: closing two pins in turn bounced between them, each reopening the other.
+    @Test func closingTwoPinsInTurnNeverReopensTheFirst() {
+        let a = pin("https://a.com/")
+        let b = pin("https://b.com/")
+        store.selectPin(a.id, in: window)
+        store.selectPin(b.id, in: window)
+        let pages = Pages()
+        closeTab(b, pages)
+        #expect(selected == a.page.id)
+        closeTab(a, pages)
+        #expect(pages.home == [window])
+        #expect(Set(pages.discarded.map(\.0)) == [a.page.id, b.page.id])
+    }
+
+    @Test func aPinNotOpenedSinceLaunchIsNotWhereClosingGoes() {
+        let notOpened = pin("https://a.com/")
+        let b = pin("https://b.com/")
+        store.selectPin(notOpened.id, in: window)
+        store.selectPin(b.id, in: window)
+        let pages = Pages()
+        pages.closed = [notOpened.page.id]
+        closeTab(b, pages)
+        #expect(pages.home == [window])
     }
 }
 
@@ -105,6 +148,7 @@ import PlinthStore
         #expect(prefs.quitWhenLastWindowCloses)
         #expect(!prefs.warnBeforeQuitting)
         #expect(prefs.sleepAfterMinutes == 30)
+        #expect(prefs.windowsOnHome.isEmpty)
     }
 
     @MainActor @Test func theNewOptionsAreSaved() {
@@ -115,6 +159,25 @@ import PlinthStore
         }
         let again = ShellPreferencesStore(directory: dir).value
         #expect(again.addressOnTop && !again.quitWhenLastWindowCloses && again.warnBeforeQuitting)
+    }
+
+    @MainActor @Test func theWindowsOnHomeAreRememberedForTheNextLaunch() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "lintel-prefs-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let window = UUID()
+        ShellPreferencesStore(directory: dir).update { $0.windowsOnHome = [window] }
+        #expect(ShellPreferencesStore(directory: dir).value.windowsOnHome == [window])
+    }
+}
+
+@Suite struct HomeTests {
+    @Test func theGreetingFollowsTheTimeOfDay() {
+        #expect(HomeView.greeting(hour: 5) == "Good morning")
+        #expect(HomeView.greeting(hour: 11) == "Good morning")
+        #expect(HomeView.greeting(hour: 12) == "Good afternoon")
+        #expect(HomeView.greeting(hour: 17) == "Good afternoon")
+        #expect(HomeView.greeting(hour: 18) == "Good evening")
+        #expect(HomeView.greeting(hour: 2) == "Good evening")
     }
 }
 
