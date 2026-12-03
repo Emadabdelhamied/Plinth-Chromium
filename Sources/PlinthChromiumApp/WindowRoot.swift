@@ -86,7 +86,9 @@ struct WindowRoot: View {
                         .offset(x: flip(d).minX, y: flip(d).minY)
                 }
                 if !chrome.chromeHidden {
-                    if holes.isEmpty && pending.isEmpty { EmptyWindow(app: app, controller: controller, frame: flip(g.pageFrame(in: size)), radius: radius, palette: palette) }
+                    if holes.isEmpty && pending.isEmpty {
+                        HomeView(app: app, controller: controller, frame: flip(g.pageFrame(in: size)), radius: radius, palette: palette)
+                    }
                     switch g.layout {
                     case .dock:
                         TopStrip(app: app, controller: controller, palette: palette)
@@ -150,39 +152,6 @@ struct Surface: View {
             }
         }
         .allowsHitTesting(false)
-    }
-}
-
-/// Shown when a window has no page: the mark, the name, and a way to start.
-struct EmptyWindow: View {
-    let app: ChromiumApp
-    let controller: BrowserWindowController
-    let frame: CGRect
-    let radius: CGFloat
-    let palette: ShellPalette
-    @State private var hovered = false
-
-    var body: some View {
-        VStack(spacing: 18) {
-            LintelMarkView(size: 72)
-            Text("Lintel").font(Brand.display(34)).foregroundStyle(palette.primary)
-            Button { controller.openCommandBar(newPage: true) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold))
-                    Text("Search or enter an address").font(.system(size: 14))
-                    Text("⌘T").font(.system(size: 11.5, weight: .medium, design: .rounded)).foregroundStyle(palette.tertiary)
-                }
-                .foregroundStyle(palette.secondary)
-                .padding(.horizontal, 18).frame(height: 42)
-                .background(Capsule().fill(palette.raised))
-                .overlay(Capsule().strokeBorder(hovered ? Brand.blue.opacity(0.5) : palette.hairline, lineWidth: 1))
-            }
-            .buttonStyle(PressStyle(scale: 0.97))
-            .onHover { hovered = $0 }
-        }
-        .frame(width: frame.width, height: frame.height)
-        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(palette.raised.opacity(0.6)))
-        .offset(x: frame.minX, y: frame.minY)
     }
 }
 
@@ -269,7 +238,7 @@ struct DockHost: View {
     var body: some View {
         let windowID = controller.windowID
         let state = app.store.window(windowID)
-        let selected = state?.selectedPageID
+        let selected = app.shownSelection(in: windowID)
         let split = state?.split.flatMap { pair in selected.map(pair.contains) == true ? pair : nil }
         let input = BarInput(pins: app.store.pins(in: windowID), sites: app.store.visibleSites(in: windowID),
                              selected: selected, split: split, wasCompact: chrome.barWasCompact)
@@ -619,8 +588,9 @@ struct SplitDivider: View {
     }
 }
 
-/// The address above the page, when Settings puts it there instead of in the sidebar: the same field,
-/// for the window's selected page, opening the command bar to edit (as ⌘L does).
+/// The address above the page, when Settings puts it there instead of in the sidebar: back, forward and
+/// reload (which leave the sidebar with it), then the same field, for the page the window shows, opening
+/// the command bar to edit (as ⌘L does).
 struct AddressStrip: View {
     let app: ChromiumApp
     let controller: BrowserWindowController
@@ -628,17 +598,56 @@ struct AddressStrip: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let selected = app.store.window(controller.windowID)?.selectedPageID
+        let windowID = controller.windowID
+        let selected = app.shownSelection(in: windowID)
         let page = selected.flatMap { app.store.page($0) }
         let favicons = app.pool.favicons
         let _ = favicons.images.count   // redraw when an icon arrives
         let _ = app.loadingTick
         let key = page.map { app.identity.key(for: $0.url) }
-        AddressField(current: page.map { SidebarView.Current(name: $0.name, url: $0.url, key: app.identity.key(for: $0.url)) },
-                     colour: key.map { favicons.tint(for: $0) } ?? app.spaceAccent(in: controller.windowID, scheme),
-                     icon: key.flatMap { favicons.image(for: $0) }, palette: palette,
-                     progress: selected.flatMap { app.pool.progress[$0] }) {
-            app.handle(.openCommandBar, in: controller.windowID)
+        let isLoading = selected.map(app.pool.isLoading) ?? false
+        HStack(spacing: 2) {
+            StripButton(symbol: "chevron.left", help: "Back (⌘[)", palette: palette,
+                        enabled: selected.map(app.pool.canGoBack) ?? false) { app.handle(.goBack, in: windowID) }
+            StripButton(symbol: "chevron.right", help: "Forward (⌘])", palette: palette,
+                        enabled: selected.map(app.pool.canGoForward) ?? false) { app.handle(.goForward, in: windowID) }
+            StripButton(symbol: isLoading ? "xmark" : "arrow.clockwise", help: isLoading ? "Stop" : "Reload (⌘R)",
+                        palette: palette, enabled: selected != nil) {
+                app.handle(isLoading ? .stopLoading : .reload, in: windowID)
+            }
+            .padding(.trailing, 6)
+            AddressField(current: page.map { SidebarView.Current(name: $0.name, url: $0.url, key: app.identity.key(for: $0.url)) },
+                         colour: key.map { favicons.tint(for: $0) } ?? app.spaceAccent(in: windowID, scheme),
+                         icon: key.flatMap { favicons.image(for: $0) }, palette: palette,
+                         progress: selected.flatMap { app.pool.progress[$0] }) {
+                app.handle(.openCommandBar, in: windowID)
+            }
         }
+    }
+}
+
+/// A round icon button beside the address above the page, drawn like the sidebar's.
+struct StripButton: View {
+    let symbol: String
+    let help: String
+    let palette: ShellPalette
+    var enabled = true
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(enabled ? (hovered ? palette.primary : palette.secondary) : palette.tertiary.opacity(0.6))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(hovered && enabled ? palette.hover : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(scale: 0.86))
+        .disabled(!enabled)
+        .help(help)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovered)
     }
 }

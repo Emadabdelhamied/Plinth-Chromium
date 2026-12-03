@@ -245,7 +245,7 @@ extension ChromiumApp {
     }
     @objc func menuMovePageToSpace(_ sender: NSMenuItem) {
         guard let w = spaceWindow, let target = sender.representedObject as? UUID,
-              let page = store.window(w)?.selectedPageID else { return }
+              let page = shownSelection(in: w) else { return }
         if let pin = store.pins.first(where: { $0.page.id == page }) {
             store.movePin(pin.id, toSpace: SpaceID(target))
         } else {
@@ -254,7 +254,7 @@ extension ChromiumApp {
     }
     @objc func menuMoveSiteToSpace(_ sender: NSMenuItem) {
         guard let w = spaceWindow, let target = sender.representedObject as? UUID,
-              let state = store.window(w), let page = state.selectedPageID, let site = state.site(containing: page) else { return }
+              let state = store.window(w), let page = shownSelection(in: w), let site = state.site(containing: page) else { return }
         store.moveSite(site.id, toSpace: SpaceID(target))
     }
 
@@ -266,7 +266,7 @@ extension ChromiumApp {
         case #selector(menuSpaceNumbered(_:)):
             return store.spaces.indices.contains(item.tag - 1)
         case #selector(menuMovePageToSpace(_:)), #selector(menuMoveSiteToSpace(_:)):
-            return store.window(w)?.selectedPageID != nil
+            return shownSelection(in: w) != nil
         default:
             return true
         }

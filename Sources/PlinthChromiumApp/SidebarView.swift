@@ -19,7 +19,7 @@ struct SidebarHost: View {
     var body: some View {
         let windowID = controller.windowID
         let state = app.store.window(windowID)
-        let selected = state?.selectedPageID
+        let selected = app.shownSelection(in: windowID)
         let split = state?.split.flatMap { pair in selected.map(pair.contains) == true ? pair : nil }
         let input = BarInput(pins: app.store.pins(in: windowID), sites: app.store.visibleSites(in: windowID),
                              selected: selected, split: split)
@@ -95,7 +95,8 @@ struct SidebarHost: View {
             otherSpaces: spaces.filter { $0.id != space?.id }.map { BarSpaceTarget(id: $0.id, name: $0.name) },
             sharedPins: spaces.count < 2 ? nil : Set(app.store.pins(in: windowID).filter(\.isShared).map(\.id)),
             pinnedExtensions: AnyView(PinnedExtensions(app: app, controller: controller, palette: palette, rail: collapsed)),
-            // With the address above the page (Settings → Startup & Pages), the sidebar leaves it out.
+            // With the address above the page (Settings → Startup & Pages), the sidebar leaves it out,
+            // with back, forward and reload.
             showsAddress: !app.prefs.value.addressOnTop,
             onClosePin: { app.closePinTab($0) }
         )
@@ -163,7 +164,8 @@ struct SidebarView: View {
     var sharedPins: Set<SiteID>? = nil
     /// The pinned extension buttons (in the rail, with the puzzle piece under them).
     var pinnedExtensions: AnyView? = nil
-    /// The address field at the top; off when it sits above the page instead (`AddressStrip`).
+    /// The address field at the top, and back, forward and reload in the header; off when they sit above
+    /// the page instead (`AddressStrip`).
     var showsAddress = true
     /// A pin's "Close Tab": unloads its page, which opens at the pin's home page next time.
     var onClosePin: ((SiteID) -> Void)? = nil
@@ -236,10 +238,12 @@ struct SidebarView: View {
             if leavesRoomForTrafficLights { Spacer().frame(width: Self.trafficLightsWidth) }
             LintelMarkView(size: 20).opacity(0.9).help("Lintel")
             Spacer()
-            iconButton("chevron.left", help: "Back (⌘[)", enabled: nav.canGoBack) { onAction(.goBack) }
-            iconButton("chevron.right", help: "Forward (⌘])", enabled: nav.canGoForward) { onAction(.goForward) }
-            iconButton(nav.isLoading ? "xmark" : "arrow.clockwise", help: nav.isLoading ? "Stop" : "Reload (⌘R)",
-                       enabled: nav.hasPage) { onAction(nav.isLoading ? .stopLoading : .reload) }
+            if showsAddress {
+                iconButton("chevron.left", help: "Back (⌘[)", enabled: nav.canGoBack) { onAction(.goBack) }
+                iconButton("chevron.right", help: "Forward (⌘])", enabled: nav.canGoForward) { onAction(.goForward) }
+                iconButton(nav.isLoading ? "xmark" : "arrow.clockwise", help: nav.isLoading ? "Stop" : "Reload (⌘R)",
+                           enabled: nav.hasPage) { onAction(nav.isLoading ? .stopLoading : .reload) }
+            }
             iconButton("sidebar.left", help: "Collapse sidebar (⌃⌘S)", action: onToggleCollapsed)
         }
         .padding(.trailing, 6)

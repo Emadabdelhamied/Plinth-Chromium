@@ -73,6 +73,6 @@ extension ChromiumApp {
     func putToSleep(_ id: PageID) {
         nativeVideo.remove(id)
         passwords.pageClosed(id)
-        pool.close(id)
+        pool.unload(id)
     }
 }

@@ -9,9 +9,12 @@ public protocol PageNavigating: AnyObject {
     func goForward(_ page: PageID)
     func reload(_ page: PageID)
     func stopLoading(_ page: PageID)
+    /// The page has a browser, or had one put to sleep. A pin's page whose tab was closed, or that
+    /// hasn't been opened since launch, has neither: closing another page never goes back to it.
+    func isOpen(_ page: PageID) -> Bool
 }
 
-/// The window's own panels.
+/// The window's own panels, and Home.
 @MainActor
 public protocol WindowPanels: AnyObject {
     /// No panel (command bar, shelf, find) is open.
@@ -19,6 +22,12 @@ public protocol WindowPanels: AnyObject {
     func openCommandBar(newPage: Bool)
     func toggleShelf()
     func toggleDownloads()
+    /// Home shows in place of the store's selected page (a pin whose tab was closed; see Home.swift).
+    var isOnHome: Bool { get }
+    /// Shows Home instead of the selected page.
+    func goHome()
+    /// Shows the selected page again.
+    func leaveHome()
 }
 
 /// Turns what the bar or the sidebar asked for into store changes, exactly as the Mac app's
@@ -27,23 +36,28 @@ public protocol WindowPanels: AnyObject {
 public enum ActionRouter {
     public static func handle(_ action: BarAction, in windowID: WindowID, store: BrowserStore,
                               pages: PageNavigating, panels: WindowPanels) {
-        let selected = store.window(windowID)?.selectedPageID
+        // On Home nothing is shown, whatever the store still has selected.
+        let selected = panels.isOnHome ? nil : store.window(windowID)?.selectedPageID
         switch action {
         case .selectPage(let id):
             // Clicking the page you are already on opens the address editor with its URL selected.
             if selected == id, panels.hasNoPanel {
                 panels.openCommandBar(newPage: false)
             } else {
-                store.select(id, in: windowID)
+                choose(id, in: windowID, store: store, panels: panels)
             }
-        case .closePage(let id): closePage(id, in: windowID, store: store)
+        case .closePage(let id): closePage(id, in: windowID, store: store, pages: pages, panels: panels)
         case .selectPin(let id):
-            if let pin = store.pins.first(where: { $0.id == id }), selected == pin.page.id, panels.hasNoPanel {
+            guard let pin = store.pins.first(where: { $0.id == id }) else { break }
+            if selected == pin.page.id, panels.hasNoPanel {
                 panels.openCommandBar(newPage: false)
             } else {
-                store.selectPin(id, in: windowID)
+                choose(pin.page.id, in: windowID, store: store, panels: panels)
             }
-        case .selectSite(let id): store.selectSite(id, in: windowID)
+        case .selectSite(let id):
+            if let site = store.window(windowID)?.sites.first(where: { $0.id == id }) {
+                choose(site.currentPage.id, in: windowID, store: store, panels: panels)
+            }
         case .toggleFold(let id): store.toggleFold(id, in: windowID)
         case .newPage: panels.openCommandBar(newPage: true)
         case .goBack: if let selected { pages.goBack(selected) }
@@ -65,8 +79,10 @@ public enum ActionRouter {
         case .resetPin(let id): store.resetPin(id)
         case .shelveSite(let id): store.shelve(site: id)
         case .closeSite(let id):
-            let pages = store.window(windowID)?.sites.first { $0.id == id }?.pages.map(\.id) ?? []
-            let next = selected.flatMap { pages.contains($0) ? mostRecent(in: windowID, excluding: Set(pages), store: store) : nil }
+            let closing = store.window(windowID)?.sites.first { $0.id == id }?.pages.map(\.id) ?? []
+            let next = selected.flatMap {
+                closing.contains($0) ? mostRecent(in: windowID, excluding: Set(closing), store: store, isOpen: pages.isOpen) : nil
+            }
             store.closeSite(id)
             if let next { store.select(next, in: windowID) }
         case .renamePage(let id, let name): store.rename(id, to: name)
@@ -84,39 +100,47 @@ public enum ActionRouter {
         }
     }
 
-    /// Closes a page. Closing the page you're on takes you back to the one you used just before it,
-    /// pins included, rather than to a neighbour.
-    public static func closePage(_ id: PageID, in windowID: WindowID, store: BrowserStore) {
-        let wasSelected = store.window(windowID)?.selectedPageID == id
+    /// Selects a page the person chose. On Home, choosing the page hidden under it shows it again: the
+    /// store sees no change, as that page is still its selection.
+    static func choose(_ page: PageID, in windowID: WindowID, store: BrowserStore, panels: WindowPanels) {
+        store.select(page, in: windowID)
+        if panels.isOnHome, store.window(windowID)?.selectedPageID == page { panels.leaveHome() }
+    }
+
+    /// Closes a page. Closing the page you're on takes you back to the one you used just before it, if
+    /// that is still open (pins included), rather than to a neighbour. With nothing open, the window is
+    /// left with no page, which shows Home.
+    public static func closePage(_ id: PageID, in windowID: WindowID, store: BrowserStore,
+                                 pages: PageNavigating, panels: WindowPanels) {
+        let wasSelected = !panels.isOnHome && store.window(windowID)?.selectedPageID == id
         // Chosen before closing: the store's own pick counts as a visit and would win otherwise.
-        let next = wasSelected ? mostRecent(in: windowID, excluding: [id], store: store) : nil
+        let next = wasSelected ? mostRecent(in: windowID, excluding: [id], store: store, isOpen: pages.isOpen) : nil
         store.closePage(id)
         if let next { store.select(next, in: windowID) }
     }
 
     /// A pin's "Close Tab": the pin stays, and its page is unloaded (`discard`) to open at the pin's home
-    /// page next time. Windows showing it move to their most recently used other page first. With no
-    /// other page to show, the pin only goes back to its home page. Returns whether the page was unloaded.
-    @discardableResult
-    static func closePinTab(_ pin: SiteID, store: BrowserStore, discard: (PageID, URL) -> Void) -> Bool {
-        guard let p = store.pins.first(where: { $0.id == pin }) else { return false }
+    /// page next time. Windows showing it (`shown`) move to their most recently used page that is still
+    /// open; a window with none goes Home (`goHome`). The closed pin is never chosen again.
+    static func closePinTab(_ pin: SiteID, store: BrowserStore, shown: (WindowID) -> PageID?, isOpen: (PageID) -> Bool,
+                            goHome: (WindowID) -> Void, discard: (PageID, URL) -> Void) {
+        guard let p = store.pins.first(where: { $0.id == pin }) else { return }
         let page = p.page.id
-        var moves: [(WindowID, PageID)] = []
-        for window in store.windows where window.selectedPageID == page {
-            guard let next = mostRecent(in: window.id, excluding: [page], store: store) else {
-                store.resetPin(pin)
-                return false
-            }
-            moves.append((window.id, next))
+        // All chosen first: selecting a pin in one window makes it the most recent page in the others.
+        let moves = store.windows.filter { shown($0.id) == page }
+            .map { ($0.id, mostRecent(in: $0.id, excluding: [page], store: store, isOpen: isOpen)) }
+        for (window, next) in moves {
+            if let next { store.select(next, in: window) } else { goHome(window) }
         }
-        for (window, next) in moves { store.select(next, in: window) }
         discard(page, p.homeURL)
-        return true
     }
 
-    /// The most recently used page in the window (its sites' pages and its pins), leaving some out.
-    static func mostRecent(in windowID: WindowID, excluding: Set<PageID>, store: BrowserStore) -> PageID? {
-        let pages = (store.window(windowID)?.sites.flatMap(\.pages) ?? []) + store.pins(in: windowID).map(\.page)
+    /// The most recently used page in the window that is still open, leaving some out: its sites' pages
+    /// (always open while they're on the bar) and its pins that are open (`isOpen`).
+    static func mostRecent(in windowID: WindowID, excluding: Set<PageID>, store: BrowserStore,
+                           isOpen: (PageID) -> Bool) -> PageID? {
+        let pins = store.pins(in: windowID).map(\.page).filter { isOpen($0.id) }
+        let pages = (store.window(windowID)?.sites.flatMap(\.pages) ?? []) + pins
         return pages.filter { !excluding.contains($0.id) }.max { $0.usage.lastUsed < $1.usage.lastUsed }?.id
     }
 

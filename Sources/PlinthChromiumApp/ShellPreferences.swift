@@ -27,6 +27,8 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var warnBeforeQuitting = false
     /// Pages out of sight this many minutes are unloaded until they are shown again (PageSleep). 0: never.
     public var sleepAfterMinutes = 30
+    /// The windows that were on Home at quit (Home.swift), so they open on Home again. Cleared at launch.
+    public var windowsOnHome: Set<UUID> = []
 
     public init() {}
 
@@ -44,6 +46,7 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         quitWhenLastWindowCloses = (try? c.decode(Bool.self, forKey: .quitWhenLastWindowCloses)) ?? true
         warnBeforeQuitting = (try? c.decode(Bool.self, forKey: .warnBeforeQuitting)) ?? false
         sleepAfterMinutes = (try? c.decode(Int.self, forKey: .sleepAfterMinutes)) ?? 30
+        windowsOnHome = (try? c.decode(Set<UUID>.self, forKey: .windowsOnHome)) ?? []
     }
 }
 

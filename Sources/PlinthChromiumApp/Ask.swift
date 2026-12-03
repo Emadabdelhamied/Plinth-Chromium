@@ -8,7 +8,7 @@ import PlinthPanels
 /// device from the pages' readable text. Same scopes and wording as the Mac app.
 extension BrowserWindowController {
     func openAsk() {
-        guard let selected = app.store.window(windowID)?.selectedPageID else { return }
+        guard let selected = app.shownSelection(in: windowID) else { return }
         app.ai.refreshAvailability()
         let scopes = askScopes()
         if !scopes.contains(where: { $0.scope == chrome.askScope }) { chrome.askScope = scopes.first?.scope ?? .page }
@@ -18,7 +18,7 @@ extension BrowserWindowController {
     }
 
     func askScopes() -> [AskScopeOption] {
-        guard let state = app.store.window(windowID), let selected = state.selectedPageID else { return [] }
+        guard let state = app.store.window(windowID), let selected = app.shownSelection(in: windowID) else { return [] }
         var options = [AskScopeOption(scope: .page, label: "This page")]
         if let site = state.site(containing: selected), site.pages.count > 1 {
             options.append(.init(scope: .site, label: "All \(site.name) pages (\(site.pages.count))"))
@@ -49,7 +49,7 @@ extension BrowserWindowController {
     }
 
     func ask(_ question: String, checkedLocalModel: Bool = false) {
-        guard let state = app.store.window(windowID), let selected = state.selectedPageID else { return }
+        guard let state = app.store.window(windowID), let selected = app.shownSelection(in: windowID) else { return }
         chrome.askQuestion = question
         let scope = chrome.askScope
         let ids = Self.askPages(scope: scope, selected: selected, window: state)

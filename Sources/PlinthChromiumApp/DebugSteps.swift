@@ -23,6 +23,9 @@ import PlinthSidebar
 /// Address, quitting and updates: addresstop on|off · quitprefs [warn on|off] · xbutton (the close button) ·
 /// updatecheck [version] · sleeppages [minutes]
 ///
+/// Closing and Home (Home.swift): selectpin [n] (a click on the n-th pin) · closetab (⌘W) · home (what the window
+/// shows, and which pins are open) · homeclick (Home's search bar) · startup fresh|last
+///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
 /// Bookmarks, history, import, passwords and sync (DebugFeatureSteps.swift): bookmark · bookmarks · history ·
@@ -105,7 +108,31 @@ enum DebugSteps {
             app.closePinTab(pin.id)
             try? await Task.sleep(for: .milliseconds(300))
             log("closepin: \(pin.name) loaded=\(app.pool.existing(pin.page.id) != nil) "
-                + "reopensAt=\(app.pool.reopenAt[pin.page.id]?.absoluteString ?? "-") selected=\(window()?.selectedPageID.flatMap { store.page($0)?.name } ?? "-")")
+                + "reopensAt=\(app.pool.reopenAt[pin.page.id]?.absoluteString ?? "-") "
+                + "shown=\(app.shownSelection(in: wid).flatMap { store.page($0)?.name } ?? "-") home=\(app.isOnHome(wid))")
+        case "selectpin":
+            // selectpin [n]: the n-th pin, as a click on it in the sidebar or the bar.
+            let pins = store.pins
+            guard let pin = pins.indices.contains((Int(arg) ?? 1) - 1) ? pins[(Int(arg) ?? 1) - 1] : nil else {
+                log("selectpin: no such pin"); return
+            }
+            app.handle(.selectPin(pin.id), in: wid)
+        case "closetab":
+            app.menuClosePage(nil)
+        case "home":
+            // What the window shows (nothing on Home), what Home hides, and which pins are open.
+            try? await Task.sleep(for: .milliseconds(300))
+            let c = app.controller(for: wid)
+            log("home: onHome=\(c?.shown.isEmpty == true) hides=\(app.homeHides[wid].flatMap { store.page($0)?.name } ?? "-") "
+                + "selected=\(window()?.selectedPageID.flatMap { store.page($0)?.name } ?? "-") "
+                + "shown=\((c?.shown ?? []).compactMap { store.page($0)?.name }) "
+                + "openPins=\(store.pins.filter { app.pool.isOpen($0.page.id) }.map(\.name)) "
+                + "sites=\((window()?.sites ?? []).map(\.name)) shelf=\(store.shelf.count) title=\(c?.window.title ?? "-") "
+                + "panel=\(c.map { "\($0.chrome.panel)" } ?? "-")")
+        case "homeclick":
+            app.controller(for: wid)?.openCommandBar(newPage: true)
+        case "startup":
+            app.settings.update { $0.startup = arg == "fresh" ? .startFresh : .restoreLastSession }
         case "addresstop":
             // addresstop on|off: the address above the page or in the sidebar; logs the strip and the page.
             app.prefs.update { $0.addressOnTop = arg == "on" }
