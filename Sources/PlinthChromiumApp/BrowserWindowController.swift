@@ -279,6 +279,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         syncResumeCardWindow()
         syncPeek()
         app.loyalty?.cards.layout(in: self)
+        app.flutter.layoutBar(in: self)
         keepOverlayOnTop()
         for id in chrome.attached.keys where !ids.contains(id) { chrome.attached[id] = nil }
         app.nativeVideo.refreshAll()
@@ -359,7 +360,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     /// page (when showing) and then the overlay stay above all of them, with the welcome guide on top while it is open. Child windows stack in the order they were
     /// added, so those are re-added last when they aren't.
     func keepOverlayOnTop() {
-        let floating: [NSWindow] = [resumeCardWindow, app.loyalty?.cards.window, peek?.window, peek?.browser?.hostWindow].compactMap { $0 }
+        let floating: [NSWindow] = [resumeCardWindow, app.loyalty?.cards.window, app.flutter.barWindow(for: windowID), peek?.window,
+                                    peek?.browser?.hostWindow].compactMap { $0 }
             .filter { $0.parent === window } + [overlay] + [app.welcome?.window].compactMap { $0 }.filter { $0.parent === window }
         guard let children = window.childWindows,
               !zip(children.suffix(floating.count), floating).allSatisfy({ $0 === $1 }) || children.count < floating.count
@@ -556,6 +558,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         resumeTask?.cancel()
         if let card = resumeCardWindow { window.removeChildWindow(card); card.orderOut(nil) }
         app.loyalty?.celebration.windowClosing(windowID)
+        app.flutter.windowClosed(windowID)
         window.removeChildWindow(overlay)
         overlay.orderOut(nil)
         if let titleClickMonitor { NSEvent.removeMonitor(titleClickMonitor) }
