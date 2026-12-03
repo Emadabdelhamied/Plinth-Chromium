@@ -15,6 +15,9 @@ import PlinthSidebar
 /// js <script> · readtext · dwell <s> · meaning <query> · restore · card · clickcard · mini <url> · promote · promotekey ·
 /// minikey · eval <expr> · zoom [in|out|reset] · setting <name> on|off · private <url> · quit
 ///
+/// Card autofill: cardtouchbar (the Touch Bar lookup Chromium's card popup makes for the page's window) ·
+/// click <css> (a real click; on a form field it brings up Chromium's autofill suggestions)
+///
 /// Ask and the model server: ask [question] · askstate · askwait <s> · localmodel [s] ·
 /// modelset server <url>|model <name>|outside on|off|summaries on|off|key <key>
 ///
@@ -297,6 +300,21 @@ enum DebugSteps {
             guard let page = window()?.selectedPageID, let b = app.pool.existing(page) else { log("eval: no page"); return }
             let value: Any? = await withCheckedContinuation { done in b.evaluateJavaScript(arg) { done.resume(returning: $0) } }
             log("eval: \(value.map { String(describing: $0) } ?? "nil")")
+        case "cardtouchbar":
+            // The call Chromium's card autofill popup makes for the selected page's window (PlinthCEF guards it).
+            guard let page = window()?.selectedPageID, let host = app.pool.existing(page)?.hostWindow else {
+                log("cardtouchbar: no page"); return
+            }
+            guard let controllerClass: AnyObject = NSClassFromString("WebTextfieldTouchBarController") else {
+                log("cardtouchbar: no WebTextfieldTouchBarController"); return
+            }
+            let controller = controllerClass.perform(NSSelectorFromString("controllerForWindow:"), with: host)?.takeUnretainedValue()
+            log("cardtouchbar: window=\(NSStringFromClass(type(of: host))) controller=\(controller.map { NSStringFromClass(type(of: $0)) } ?? "nil")")
+        case "click":
+            // click <css>: a real click in the selected page (on a form field it brings up Chromium's autofill).
+            if let (_, point) = await clickElement(arg, modifiers: [], step: "click", app) {
+                log("click \(arg) at \(NSStringFromPoint(point))")
+            }
         case "readtext":
             // The selected page's readable text, as semantic history and the resume card get it (lengths only).
             guard let page = window()?.selectedPageID else { log("readtext: no page"); return }

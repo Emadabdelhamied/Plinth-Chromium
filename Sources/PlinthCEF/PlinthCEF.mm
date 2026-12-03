@@ -1,6 +1,7 @@
 // The CEF side of the bridge. Compiled with ARC; CEF objects are held in CefRefPtr ivars and the
 // C++ handlers point back at their Objective-C owners weakly.
 #import "PlinthCEF.h"
+#import <objc/runtime.h>
 
 #include <atomic>
 #include <crt_externs.h>
@@ -89,6 +90,24 @@ static id NSObjectFromCefValue(CefRefPtr<CefValue> value, int depth) {
 
 static void PLog(NSString *message) {
     if (getenv("PLINTH_CEF_LOG")) fprintf(stderr, "[cef] %s\n", message.UTF8String);
+}
+
+/// Chromium's autofill popup for card fields asks +[WebTextfieldTouchBarController controllerForWindow:]
+/// for the window's Touch Bar. That reads the Chrome browser window's native widget, which CEF's own
+/// windows don't have, so typing a card number crashed the browser. Only Chromium's own windows
+/// (BrowserNativeWidgetWindow) get the real answer; for every other window it is nil, which the popup
+/// handles (it then has no Touch Bar).
+static void GuardCardTouchBar(void) {
+    SEL selector = sel_registerName("controllerForWindow:");
+    Method method = class_getClassMethod(objc_getClass("WebTextfieldTouchBarController"), selector);
+    if (!method) { PLog(@"no card Touch Bar to guard"); return; }
+    Class chromeWindow = objc_getClass("BrowserNativeWidgetWindow");
+    auto original = (id (*)(id, SEL, NSWindow *))method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^id(id controllerClass, NSWindow *window) {
+        if (chromeWindow && [window isKindOfClass:chromeWindow]) return original(controllerClass, selector, window);
+        PLog(@"card suggestions in a CEF window: no Touch Bar");
+        return nil;
+    }));
 }
 
 /// The Plinth window in front: the main window (or the one owning the key window), else the
@@ -426,6 +445,7 @@ static CefRefPtr<CefValue> CefValueFromNSObject(id object);
 + (BOOL)startWithCachePath:(NSString *)cachePath mockKeychain:(BOOL)mockKeychain {
     gLoader = new CefScopedLibraryLoader();
     if (!gLoader->LoadInMain()) return NO;
+    GuardCardTouchBar();
 
     CefMainArgs mainArgs(*_NSGetArgc(), *_NSGetArgv());
     CefSettings settings;

@@ -98,16 +98,17 @@ extension DebugSteps {
         "return": (36, "\r"), "escape": (53, "\u{1B}"), "space": (49, " "), "tab": (48, "\t"), "d": (2, "d"), "s": (1, "s"),
     ]
 
-    /// A real ⇧-click (an AppKit event sent to the page's own window) on the first element matching `selector`
-    /// in the selected page, so Chromium sees a trusted click with ⇧ held, as it would from the mouse.
-    private static func shiftClick(_ selector: String, _ app: ChromiumApp) async {
+    /// A real click (AppKit events sent to the page's own window) on the first element matching `selector` in the
+    /// selected page, so Chromium handles it as it would a click from the mouse. Returns the page and the point.
+    static func clickElement(_ selector: String, modifiers: NSEvent.ModifierFlags, step: String,
+                             _ app: ChromiumApp) async -> (page: PageID, point: NSPoint)? {
         guard let page = app.keyWindowID.flatMap({ app.store.window($0)?.selectedPageID }),
-              let browser = app.pool.existing(page), let host = browser.hostWindow else { log("shiftclick: no page"); return }
+              let browser = app.pool.existing(page), let host = browser.hostWindow else { log("\(step): no page"); return nil }
         let script = "(function(){var e=document.querySelector(\(jsString(selector))); if(!e) return null; var r=e.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];})()"
         let raw = await withCheckedContinuation { (done: CheckedContinuation<Any?, Never>) in
             browser.evaluateJavaScript(script) { done.resume(returning: $0) }
         }
-        guard let xy = raw as? [NSNumber], xy.count == 2 else { log("shiftclick: \(selector) not found"); return }
+        guard let xy = raw as? [NSNumber], xy.count == 2 else { log("\(step): \(selector) not found"); return nil }
         let height = host.contentView?.bounds.height ?? host.frame.height
         let point = NSPoint(x: CGFloat(xy[0].doubleValue), y: height - CGFloat(xy[1].doubleValue))
         host.makeKey()
@@ -115,13 +116,19 @@ extension DebugSteps {
         try? await Task.sleep(for: .milliseconds(200))
         // Posted to the app's own queue, so Chromium handles it as it would a click from the mouse.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [.shift], timestamp: ProcessInfo.processInfo.systemUptime,
+            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
                                               windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
                 NSApp.postEvent(event, atStart: false)
             }
             try? await Task.sleep(for: .milliseconds(60))
         }
         try? await Task.sleep(for: .milliseconds(500))
+        return (page, point)
+    }
+
+    /// A real ⇧-click on the first element matching `selector` in the selected page.
+    private static func shiftClick(_ selector: String, _ app: ChromiumApp) async {
+        guard let (page, point) = await clickElement(selector, modifiers: [.shift], step: "shiftclick", app) else { return }
         let controller = app.keyController
         log("shiftclick \(selector) at \(NSStringFromPoint(point)): peeking=\(controller?.isPeeking ?? false) "
             + "peekURL=\(controller?.peek?.state.url?.absoluteString ?? "-") pageURL=\(app.store.page(page)?.url.absoluteString ?? "-") "
