@@ -138,6 +138,9 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   the Chrome bootstrap; Plinth flushes cookies, stops AppKit's loop and skips `CefShutdown` (which
   crashes in that state). Chromium may treat the next launch as after a crash.
 - **Background pages restored from the last session load only when first shown.**
+- **Card autofill suggestions don't appear on the Touch Bar.** Chromium's card popup looks up the Touch Bar
+  through the Chrome browser window's native widget, which CEF's windows don't have, and crashed. PlinthCEF
+  (`GuardCardTouchBar`) answers nil for every window but Chromium's own, so the popup works without it.
 - Downloads are Plinth's own (saved to the Downloads folder or the one in Settings, or where a save
   panel says when "Ask where to save" is on; shown in the dock's downloads button, the sidebar and the
   shared downloads tray); Chromium's download bubble is off. Risky file types are never opened

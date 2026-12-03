@@ -10,6 +10,9 @@
 // like the person's input nor swap the fill function for one that keeps the password.
 //
 // With Global Privacy Control on, it also makes navigator.globalPrivacyControl true in every frame.
+//
+// And it tells the app whether each page's canvas is dark (kCanvasScript), so the page's view shows
+// through in the colour Chrome would paint there (see "The page's canvas" in PlinthCEF.mm).
 #include <map>
 #include <set>
 #include <string>
@@ -125,6 +128,52 @@ const char *kPopupScript =
     " document.addEventListener('DOMContentLoaded', () => observer.disconnect(), {once: true});"
     " })();";
 
+/// Works out whether the page's canvas is dark: the root element's used colour scheme, from its
+/// `color-scheme` (or, while that is `normal`, the color-scheme meta tag) and the system's preference,
+/// as Blink chooses it. It reports the first answer and every change: on the first frame, when the
+/// document is parsed and loaded, when the system's appearance changes, and again when the page comes
+/// back from the back-forward cache. It only reads, and `post` stays in this closure.
+const char *kCanvasScript =
+    "(function(post) {"
+    " var prefersDark = matchMedia('(prefers-color-scheme: dark)'), last;"
+    " function check() {"
+    "  var root = document.documentElement;"
+    "  if (!root) return;"
+    "  var value = getComputedStyle(root).colorScheme || 'normal';"
+    "  if (value === 'normal') {"
+    "   var meta = document.querySelector('meta[name=\"color-scheme\" i]');"
+    "   value = meta ? meta.content : '';"
+    "  }"
+    "  var schemes = value.toLowerCase().split(/[\\s,]+/);"
+    "  var dark = schemes.indexOf('dark') >= 0 && (prefersDark.matches || schemes.indexOf('light') < 0);"
+    "  if (dark !== last) { last = dark; post(dark); }"
+    " }"
+    " requestAnimationFrame(check);"
+    " document.addEventListener('DOMContentLoaded', check);"
+    " addEventListener('load', check);"
+    " prefersDark.addEventListener('change', check);"
+    // A page back from the back-forward cache keeps this context, but the app took it as a new document.
+    " addEventListener('pageshow', function(e) { if (e.persisted) { last = undefined; check(); } });"
+    " })";
+
+/// The canvas script's private `post`: sends whether the canvas is dark to the browser process.
+class CanvasPost : public CefV8Handler {
+public:
+    explicit CanvasPost(CefRefPtr<CefFrame> frame) : frame_(frame) {}
+    bool Execute(const CefString &, CefRefPtr<CefV8Value>, const CefV8ValueList &arguments, CefRefPtr<CefV8Value> &,
+                 CefString &) override {
+        if (arguments.size() != 1 || !arguments[0]->IsBool()) return true;
+        CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create("plinth.canvas");
+        message->GetArgumentList()->SetBool(0, arguments[0]->GetBoolValue());
+        frame_->SendProcessMessage(PID_BROWSER, message);
+        return true;
+    }
+
+private:
+    CefRefPtr<CefFrame> frame_;
+    IMPLEMENT_REFCOUNTING(CanvasPost);
+};
+
 /// The media script for each browser (from OnBrowserCreated's extra_info).
 std::map<int, std::string> gMediaScripts;
 
@@ -175,6 +224,15 @@ public:
             CefRefPtr<CefV8Value> ignored;
             CefRefPtr<CefV8Exception> exception;
             context->Eval(kGlobalPrivacyControlScript, CefString(), 0, ignored, exception);
+        }
+        if (frame->IsMain()) {
+            CefRefPtr<CefV8Value> factory;
+            CefRefPtr<CefV8Exception> exception;
+            if (context->Eval(kCanvasScript, CefString(), 0, factory, exception) && factory && factory->IsFunction()) {
+                CefV8ValueList args;
+                args.push_back(CefV8Value::CreateFunction("post", new CanvasPost(frame)));
+                factory->ExecuteFunctionWithContext(context, nullptr, args);
+            }
         }
         if (gExtensionBrowsers.count(browser->GetIdentifier()) && frame->IsMain() &&
             frame->GetURL().ToString().rfind("chrome-extension://", 0) == 0) {

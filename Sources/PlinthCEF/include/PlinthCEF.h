@@ -238,6 +238,9 @@ typedef NS_ENUM(NSInteger, PCEFBrowserKind) {
 @property (nonatomic, copy, nullable) void (^devToolsEventHandler)(NSString *method, NSDictionary *params);
 /// A JPEG of what the page shows (Chromium's DevTools screenshot), or nil if it can't be taken.
 - (void)captureSnapshot:(void (^)(NSData *_Nullable jpeg))completion;
+/// The colour the page's view shows wherever the page paints nothing: white, Chromium's dark canvas for a
+/// page in its dark colour scheme, or the theme's backdrop before the first document commits. For checks.
+@property (nonatomic, readonly, nullable) NSColor *canvasColor;
 /// Shows the page's window as a child above `parent`, filling `frame` (screen coordinates) with its
 /// corners rounded to `cornerRadius`, or hides it when `parent` is nil. Pages sit above Plinth's
 /// window so they get clicks and keys directly.
