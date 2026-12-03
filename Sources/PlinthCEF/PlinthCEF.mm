@@ -761,18 +761,74 @@ CefRefPtr<CefResourceRequestHandler> PrivacySignals() {
     return gGlobalPrivacyControl ? handler : nullptr;
 }
 
+// The page's canvas. Chromium leaves a page's base background clear in these views, so wherever the
+// page paints nothing, its browser view's colour shows. CEF gives that view the theme's colour, dark in
+// dark mode, so a light site that leaves its body clear (App Store Connect) came out as dark text on
+// dark. The helper reports each document's colour scheme ("plinth.canvas", PlinthChromiumHelper) and
+// the view takes the canvas Chrome would paint: white, or Chromium's dark one for a page that opts into
+// dark with `color-scheme`. Until a page's first document commits, the view keeps the theme's colour,
+// so a new page in dark mode doesn't flash white before it paints.
+static const char *kCanvasMessage = "plinth.canvas";
+static const cef_color_t kLightCanvas = CefColorSetARGB(255, 255, 255, 255);
+static const cef_color_t kDarkCanvas = CefColorSetARGB(255, 0x12, 0x12, 0x12);
+/// Browsers (by identifier) that have committed a document, and those whose document is dark. UI thread only.
+static std::set<int> gCommittedCanvases;
+static std::set<int> gDarkCanvases;
+
+/// Gives a browser view its page's canvas. Called when the view joins its window and whenever the theme
+/// changes, since CEF then resets the colour.
+static void PaintCanvas(CefRefPtr<CefView> view) {
+    CefRefPtr<CefBrowserView> browserView = view ? view->AsBrowserView() : nullptr;
+    CefRefPtr<CefBrowser> browser = browserView ? browserView->GetBrowser() : nullptr;
+    if (!browser || !gCommittedCanvases.count(browser->GetIdentifier())) return;
+    view->SetBackgroundColor(gDarkCanvases.count(browser->GetIdentifier()) ? kDarkCanvas : kLightCanvas);
+}
+
+/// A document committed (light until the helper says otherwise), or the helper reported its scheme.
+static void SetCanvas(CefRefPtr<CefBrowser> browser, bool dark) {
+    if (!browser) return;
+    gCommittedCanvases.insert(browser->GetIdentifier());
+    if (dark) gDarkCanvases.insert(browser->GetIdentifier());
+    else gDarkCanvases.erase(browser->GetIdentifier());
+    if (CefRefPtr<CefBrowserView> view = CefBrowserView::GetForBrowser(browser)) PaintCanvas(view);
+}
+
+static void ForgetCanvas(CefRefPtr<CefBrowser> browser) {
+    gCommittedCanvases.erase(browser->GetIdentifier());
+    gDarkCanvases.erase(browser->GetIdentifier());
+}
+
+/// The helper's report of a main frame's colour scheme, from any page's client.
+static bool HandleCanvasMessage(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefProcessMessage> message) {
+    if (message->GetName().ToString() != kCanvasMessage) return false;
+    CefRefPtr<CefListValue> args = message->GetArgumentList();
+    if (frame && frame->IsMain() && args->GetSize() >= 1 && args->GetType(0) == VTYPE_BOOL) SetCanvas(browser, args->GetBool(0));
+    return true;
+}
+
 /// The client for a scripted popup's own window: it counts itself and sends Plinth's privacy signals.
-class PopupClient : public CefClient, public CefLifeSpanHandler, public CefRequestHandler {
+class PopupClient : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefLoadHandler {
 public:
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+    CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
+        if (frame->IsMain()) SetCanvas(browser, false);
+    }
+    bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source,
+                                  CefRefPtr<CefProcessMessage> message) override {
+        return source == PID_RENDERER && HandleCanvasMessage(browser, frame, message);
+    }
     CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
                                                                    CefRefPtr<CefRequest>, bool, bool, const CefString &,
                                                                    bool &) override {
         return PrivacySignals();
     }
     void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
-    void OnBeforeClose(CefRefPtr<CefBrowser>) override { NoteBrowserClosed(); }
+    void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+        ForgetCanvas(browser);
+        NoteBrowserClosed();
+    }
     IMPLEMENT_REFCOUNTING(PopupClient);
 };
 
@@ -850,6 +906,9 @@ public:
     }
 
     // Load
+    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
+        if (frame->IsMain()) SetCanvas(browser, false);
+    }
     void OnLoadingStateChange(CefRefPtr<CefBrowser>, bool isLoading, bool canGoBack, bool canGoForward) override {
         PCEFBrowser *owner = owner_;
         owner.isLoading = isLoading;
@@ -878,7 +937,8 @@ public:
         [owner_ _closesItself];
         return false;
     }
-    void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+    void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+        ForgetCanvas(browser);
         [owner_ _destroyed];
         NoteBrowserClosed();
     }
@@ -930,9 +990,10 @@ public:
     }
 
     // Answers from the renderer helper to -evaluateJavaScript:completion:, and the password script's messages.
-    bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefProcessId source,
+    bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source,
                                   CefRefPtr<CefProcessMessage> message) override {
         if (source != PID_RENDERER) return false;
+        if (HandleCanvasMessage(browser, frame, message)) return true;
         if (message->GetName().ToString() == kPasswordMessage) {
             CefRefPtr<CefListValue> args = message->GetArgumentList();
             PCEFBrowser *owner = owner_;
@@ -974,6 +1035,7 @@ private:
 class BrowserViewDelegate : public CefBrowserViewDelegate {
 public:
     BrowserViewDelegate(PCEFBrowser *owner, cef_runtime_style_t style) : owner_(owner), style_(style) {}
+    void OnThemeChanged(CefRefPtr<CefView> view) override { PaintCanvas(view); }
 
     void OnBrowserCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowser> browser) override {
         [owner_ _created:browser];
@@ -997,6 +1059,7 @@ class PopupViewDelegate : public CefBrowserViewDelegate {
 public:
     cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
     ChromeToolbarType GetChromeToolbarType(CefRefPtr<CefBrowserView>) override { return CEF_CTT_NONE; }
+    void OnThemeChanged(CefRefPtr<CefView> view) override { PaintCanvas(view); }
     IMPLEMENT_REFCOUNTING(PopupViewDelegate);
 };
 
@@ -1471,6 +1534,13 @@ static int gNextDevToolsMessageID = 1000000;
     _devToolsRegistration = nullptr;
     _devTools = nullptr;
     if (calls) calls->FailAll();
+}
+
+- (NSColor *)canvasColor {
+    if (!_browserView) return nil;
+    cef_color_t c = _browserView->GetBackgroundColor();
+    return [NSColor colorWithSRGBRed:CefColorGetR(c) / 255.0 green:CefColorGetG(c) / 255.0 blue:CefColorGetB(c) / 255.0
+                               alpha:CefColorGetA(c) / 255.0];
 }
 
 - (void)captureSnapshot:(void (^)(NSData *))completion {

@@ -27,7 +27,13 @@ import PlinthSidebar
 /// updatecheck [version] · sleeppages [minutes]
 ///
 /// Closing and Home (Home.swift): selectpin [n] (a click on the n-th pin) · closetab (⌘W) · home (what the window
-/// shows, and which pins are open) · homeclick (Home's search bar) · startup fresh|last
+/// shows, and which pins are open) · homeclick (Home's search bar) · homestate (Home's tiles and shelf rows) ·
+/// startup fresh|last
+///
+/// The address above the page and the page's canvas: copylink (the link before the address) · pasteboard ·
+/// chromeclick <x> <y> (a real click on Lintel's own window, in points from its top-left) · canvas (the colour the page's
+/// view shows where the page paints nothing) · pageshot [file] (Chromium's picture of the page, and its corner's colour) ·
+/// devtools <method> [json] (one DevTools method on the page). PLINTH_PASTEBOARD=<name> keeps copying off the real pasteboard.
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
@@ -134,6 +140,71 @@ enum DebugSteps {
                 + "panel=\(c.map { "\($0.chrome.panel)" } ?? "-")")
         case "homeclick":
             app.controller(for: wid)?.openCommandBar(newPage: true)
+        case "homestate":
+            // What Home lists, as HomeView works it out for this window's size.
+            guard let c = app.controller(for: wid), let size = c.window.contentView?.bounds.size else { return }
+            let page = c.geometry.pageFrame(in: size)
+            let column = min(640, max(260, page.width - 96))
+            let tiles = page.height < HomeView.roomForTiles ? [] : store.suggestedPages(limit: HomeView.tileCount(column), in: wid)
+            let shelf = page.height < HomeView.roomForShelf ? [] : HomeView.recentlyPutAway(store.shelf(in: wid))
+            log("homestate: onHome=\(c.shown.isEmpty) sheet=\(Int(page.width))x\(Int(page.height)) "
+                + "frequent=\(tiles.map(\.title)) putAway=\(shelf.map(\.1.name))")
+        case "copylink":
+            // What the link before the address above the page does; logs what is on the pasteboard after.
+            let copied = app.copyAddress(in: wid)
+            log("copylink: copied=\(copied) pasteboard=\(ChromiumApp.addressPasteboard.string(forType: .string) ?? "-")")
+        case "pasteboard":
+            log("pasteboard: \(ChromiumApp.addressPasteboard.string(forType: .string) ?? "-")")
+        case "chromeclick":
+            // chromeclick <x> <y>: a real click on Lintel's own window (not the page), in points from its top-left.
+            let xy = arg.split(separator: " ").compactMap { Double($0) }
+            guard xy.count == 2, let window = app.controller(for: wid)?.window, let height = window.contentView?.bounds.height else {
+                log("chromeclick: needs x and y"); return
+            }
+            window.makeKey()
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: xy[0], y: height - xy[1]), modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            log("chromeclick \(arg): panel=\(app.controller(for: wid).map { "\($0.chrome.panel)" } ?? "-")")
+        case "devtools":
+            // devtools <method> [json params]: one DevTools method on the selected page; logs its answer.
+            let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard let method = parts.first, let page = window()?.selectedPageID, let browser = app.pool.existing(page) else {
+                log("devtools: no page"); return
+            }
+            let params = parts.count > 1 ? (try? JSONSerialization.jsonObject(with: Data(parts[1].utf8))) as? [String: Any] : nil
+            let answer: String = await withCheckedContinuation { done in
+                browser.callDevToolsMethod(method, params: params, timeout: 10) { result, error in
+                    done.resume(returning: error ?? result.map { "\($0)" } ?? "-")
+                }
+            }
+            log("devtools \(method): \(answer.replacingOccurrences(of: "\n", with: " "))")
+        case "canvas":
+            // The colour the selected page's view shows where the page paints nothing (#ffffff, or #121212 for a
+            // page in its dark colour scheme), with the appearance.
+            guard let page = window()?.selectedPageID, let colour = app.pool.existing(page)?.canvasColor?.usingColorSpace(.sRGB) else {
+                log("canvas: no page"); return
+            }
+            log("canvas: " + String(format: "#%02x%02x%02x", Int((colour.redComponent * 255).rounded()), Int((colour.greenComponent * 255).rounded()),
+                                    Int((colour.blueComponent * 255).rounded()))
+                + " appearance=\(NSApp.effectiveAppearance.name.rawValue) page=\(store.page(page)?.name ?? "-")")
+        case "pageshot":
+            // pageshot [file]: Chromium's own picture of the selected page (a JPEG, whatever is on screen), and the
+            // colour at its bottom-left corner, where a page with nothing there shows its canvas.
+            guard let page = window()?.selectedPageID, let browser = app.pool.existing(page) else { log("pageshot: no page"); return }
+            let jpeg: Data? = await withCheckedContinuation { done in browser.captureSnapshot { done.resume(returning: $0) } }
+            guard let jpeg, let picture = NSBitmapImageRep(data: jpeg) else { log("pageshot: no picture"); return }
+            if !arg.isEmpty { try? jpeg.write(to: URL(fileURLWithPath: arg)) }
+            let corner = picture.colorAt(x: 4, y: picture.pixelsHigh - 4)?.usingColorSpace(.sRGB)
+            let hex = corner.map { c in String(format: "#%02x%02x%02x", Int(c.redComponent * 255), Int(c.greenComponent * 255),
+                                                Int(c.blueComponent * 255)) } ?? "-"
+            log("pageshot: \(picture.pixelsWide)x\(picture.pixelsHigh) corner=\(hex) appearance=\(NSApp.effectiveAppearance.name.rawValue)")
         case "startup":
             app.settings.update { $0.startup = arg == "fresh" ? .startFresh : .restoreLastSession }
         case "addresstop":

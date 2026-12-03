@@ -179,6 +179,36 @@ import PlinthStore
         #expect(HomeView.greeting(hour: 18) == "Good evening")
         #expect(HomeView.greeting(hour: 2) == "Good evening")
     }
+
+    @Test func theDateIsWrittenTheBritishWay() {
+        let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 20))!
+        #expect(HomeView.dateLine(date) == "Thursday 3 December")
+    }
+
+    @Test func asManyTilesAsFitUpToEight() {
+        #expect(HomeView.tileCount(640) == 6)
+        #expect(HomeView.tileCount(260) == 2)
+        #expect(HomeView.tileCount(2000) == 8)
+        #expect(HomeView.tileCount(40) == 0)
+    }
+
+    @Test func recentlyPutAwayIsTheNewestThreeEntries() {
+        func entry(_ host: String, minutesAgo: Double, pages: Int = 1) -> ShelfEntry {
+            let at = Date(timeIntervalSince1970: 1_000_000 - minutesAgo * 60)
+            return ShelfEntry(key: SiteKey(host), name: host, pages: (0..<pages).map { n in
+                Page(url: URL(string: "https://\(host)/\(n)")!, name: "\(host) \(n)", usage: Usage(firstUsed: at, lastUsed: at))
+            }, shelvedAt: at)
+        }
+        let shelf = [entry("old.com", minutesAgo: 90), entry("empty.com", minutesAgo: 1, pages: 0), entry("new.com", minutesAgo: 2),
+                     entry("mid.com", minutesAgo: 30, pages: 2), entry("older.com", minutesAgo: 120)]
+        #expect(HomeView.recentlyPutAway(shelf).map(\.1.name) == ["new.com 0", "mid.com 0", "old.com 0"])
+    }
+
+    @Test func aPageJustPutAwaySaysSo() {
+        let now = Date()
+        #expect(HomeShelfRow.ago(now.addingTimeInterval(-10), now: now) == "just now")
+        #expect(HomeShelfRow.ago(now.addingTimeInterval(-7200), now: now).contains("2"))
+    }
 }
 
 @Suite struct GitHubUpdatesTests {

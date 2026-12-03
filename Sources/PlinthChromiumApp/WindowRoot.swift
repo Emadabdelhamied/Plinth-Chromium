@@ -588,9 +588,10 @@ struct SplitDivider: View {
     }
 }
 
-/// The address above the page, when Settings puts it there instead of in the sidebar: back, forward and
-/// reload (which leave the sidebar with it), then the same field, for the page the window shows, opening
-/// the command bar to edit (as ⌘L does).
+/// The address above the page, when Settings puts it there instead of in the sidebar, laid out as Arc lays
+/// out its own: back, forward and reload on the left (they leave the sidebar with it), and the address in
+/// the middle as plain text. Clicking it opens the command bar to edit (as ⌘L does); the link before it
+/// copies the page's full address.
 struct AddressStrip: View {
     let app: ChromiumApp
     let controller: BrowserWindowController
@@ -606,23 +607,146 @@ struct AddressStrip: View {
         let _ = app.loadingTick
         let key = page.map { app.identity.key(for: $0.url) }
         let isLoading = selected.map(app.pool.isLoading) ?? false
-        HStack(spacing: 2) {
-            StripButton(symbol: "chevron.left", help: "Back (⌘[)", palette: palette,
-                        enabled: selected.map(app.pool.canGoBack) ?? false) { app.handle(.goBack, in: windowID) }
-            StripButton(symbol: "chevron.right", help: "Forward (⌘])", palette: palette,
-                        enabled: selected.map(app.pool.canGoForward) ?? false) { app.handle(.goForward, in: windowID) }
-            StripButton(symbol: isLoading ? "xmark" : "arrow.clockwise", help: isLoading ? "Stop" : "Reload (⌘R)",
-                        palette: palette, enabled: selected != nil) {
-                app.handle(isLoading ? .stopLoading : .reload, in: windowID)
+        ZStack {
+            HStack(spacing: 2) {
+                StripButton(symbol: "chevron.left", help: "Back (⌘[)", palette: palette,
+                            enabled: selected.map(app.pool.canGoBack) ?? false) { app.handle(.goBack, in: windowID) }
+                StripButton(symbol: "chevron.right", help: "Forward (⌘])", palette: palette,
+                            enabled: selected.map(app.pool.canGoForward) ?? false) { app.handle(.goForward, in: windowID) }
+                StripButton(symbol: isLoading ? "xmark" : "arrow.clockwise", help: isLoading ? "Stop" : "Reload (⌘R)",
+                            palette: palette, enabled: selected != nil) {
+                    app.handle(isLoading ? .stopLoading : .reload, in: windowID)
+                }
+                Spacer(minLength: 0)
             }
-            .padding(.trailing, 6)
-            AddressField(current: page.map { SidebarView.Current(name: $0.name, url: $0.url, key: app.identity.key(for: $0.url)) },
-                         colour: key.map { favicons.tint(for: $0) } ?? app.spaceAccent(in: windowID, scheme),
+            StripAddress(current: page.map { SidebarView.Current(name: $0.name, url: $0.url, key: app.identity.key(for: $0.url)) },
+                         accent: app.spaceAccent(in: windowID, scheme),
                          icon: key.flatMap { favicons.image(for: $0) }, palette: palette,
-                         progress: selected.flatMap { app.pool.progress[$0] }) {
+                         progress: selected.flatMap { app.pool.progress[$0] },
+                         onCopy: { app.copyAddress(in: windowID) }) {
                 app.handle(.openCommandBar, in: windowID)
             }
+            // Centred on the strip, and clear of the buttons on either side.
+            .padding(.horizontal, AddressStrip.sideRoom)
         }
+    }
+
+    /// Room kept on each side of the address: the three buttons and a gap.
+    static let sideRoom: CGFloat = 112
+}
+
+/// The address in the middle of the strip: a link that copies it, the site's icon, and its host as plain
+/// text (its path too while hovered). Loading runs under it in the brand's sky.
+struct StripAddress: View {
+    let current: SidebarView.Current?
+    /// The space's accent, for the sign that the link was copied.
+    let accent: Color
+    let icon: NSImage?
+    let palette: ShellPalette
+    let progress: Double?
+    let onCopy: () -> Bool
+    let onOpen: () -> Void
+    @State private var hovered = false
+    @State private var linkHovered = false
+    @State private var copied = false
+    @State private var copiedAt = Date.distantPast
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if current != nil {
+                Button(action: copy) {
+                    Image(systemName: copied ? "checkmark" : "link")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(copied ? accent : linkHovered ? palette.primary : palette.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(linkHovered ? palette.hover : .clear))
+                        .contentShape(Circle())
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(PressStyle(scale: 0.86))
+                .onHover { linkHovered = $0 }
+                .help(copied ? "Copied" : "Copy link")
+                // "Copied" shows beside the link without moving the centred address.
+                .overlay(alignment: .trailing) {
+                    if copied {
+                        Text("Copied")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(accent)
+                            .fixedSize()
+                            .offset(x: -30)
+                            .transition(.opacity.combined(with: .offset(x: 6)))
+                    }
+                }
+            }
+            Button(action: onOpen) {
+                HStack(spacing: 7) {
+                    if let current {
+                        SiteIconView(key: current.key, name: current.url.host ?? "", image: icon, size: 14)
+                        let (host, path) = SidebarView.addressParts(current.url)
+                        (Text(host).foregroundStyle(palette.primary)
+                            + Text(hovered ? path : "").foregroundStyle(palette.tertiary))
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(1).truncationMode(.middle)
+                    } else {
+                        Image(systemName: "magnifyingglass").font(.system(size: 11.5, weight: .semibold))
+                        Text("Search or enter address").font(.system(size: 13))
+                    }
+                }
+                .foregroundStyle(palette.tertiary)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(Capsule().fill(hovered ? palette.hover : .clear))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle(scale: 0.985))
+            .onHover { hovered = $0 }
+            .help(current.map { "\($0.url.absoluteString)\nClick to change (⌘L)" } ?? "Search or enter address (⌘L)")
+        }
+        .overlay(alignment: .bottom) {
+            if let progress {
+                GeometryReader { g in
+                    Capsule().fill(Brand.skyAcross)
+                        .frame(width: max(10, (g.size.width - 16) * progress), height: 2)
+                        .offset(x: 8, y: g.size.height + 2)
+                        .animation(.easeOut(duration: 0.2), value: progress)
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: current)
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(.easeOut(duration: 0.18), value: copied)
+    }
+
+    private func copy() {
+        guard onCopy() else { return }
+        copied = true
+        let at = Date()
+        copiedAt = at
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.4))
+            if copiedAt == at { copied = false }
+        }
+    }
+}
+
+extension ChromiumApp {
+    /// Puts the full address of the page the window shows on the pasteboard, as a link and as text.
+    /// False on Home, where there is none.
+    @discardableResult
+    func copyAddress(in window: WindowID) -> Bool {
+        guard let url = shownSelection(in: window).flatMap({ store.page($0)?.url }) else { return false }
+        let pasteboard = Self.addressPasteboard
+        pasteboard.clearContents()
+        pasteboard.writeObjects([url as NSURL])
+        pasteboard.setString(url.absoluteString, forType: .string)
+        return true
+    }
+
+    /// The general pasteboard. PLINTH_PASTEBOARD names another, so scripted runs leave the real one alone.
+    static var addressPasteboard: NSPasteboard {
+        ProcessInfo.processInfo.environment["PLINTH_PASTEBOARD"].map { NSPasteboard(name: NSPasteboard.Name($0)) } ?? .general
     }
 }
 
