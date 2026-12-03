@@ -44,6 +44,9 @@ import PlinthSidebar
 /// head <query> · newwindow · window <n> · minimise <n> · closewindow <n> · tabs · appearance light|dark
 /// Spaces (Spaces/DebugSpaceSteps.swift): spaces · space new|switch|next|prev|move|profile|editor|save|delete|
 /// colour <…> · sharepin · link <url> [bundle id]
+/// The Flutter bar (Flutter/DebugFlutterSteps.swift): flutterrun <folder> · flutterwait [s] · flutterstate ·
+/// flutterreload · flutterrestart · flutterkey reload|restart (⌥⌘R, ⇧⌥⌘R) · flutterlog [n] · flutterlogs (open or close the log) · fluttershrink ·
+/// flutterdevtools · flutterstop · flutterprobe · flutterfind <port> · flutterbarshot <png>
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -381,6 +384,7 @@ enum DebugSteps {
         default:
             if await runSearch(command, arg, app) { break }
             if runSpaces(command, arg, app) { break }
+            if await runFlutter(command, arg, app) { break }
             if await !runFeature(command, arg, app), !runGroups(command, arg, app), await !runExtensions(command, arg, app) {
                 log("unknown step \(command)")
             }

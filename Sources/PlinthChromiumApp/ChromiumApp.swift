@@ -45,6 +45,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     /// The Chromium profiles behind spaces (Spaces/ProfileRegistry.swift).
     @ObservationIgnored private(set) var profileRegistry: ProfileRegistry!
     @ObservationIgnored lazy var spacesMenu = SpacesMenu(app: self)
+    /// The Flutter bar and Lintel's own Flutter runs (Flutter/).
+    @ObservationIgnored lazy var flutter = FlutterController(app: self)
     @ObservationIgnored private(set) var extensions: ExtensionsController!
     @ObservationIgnored private(set) var downloads: DownloadsModel!
     @ObservationIgnored private(set) var storageDirectory: URL!
@@ -366,6 +368,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         bookmarks.flush()
         ShareCard.removeLeftovers()
         extensions.terminate()
+        flutter.terminateAll()
         flushAI()
         for mini in miniWindows { mini.closeBrowser() }
         // Closing for quit keeps every page in the store for next launch.
@@ -415,6 +418,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         pool.callbacks.loadingChanged = { [weak self] id in
             guard let self else { return }
             self.loadingTick &+= 1
+            self.flutter.pageLoadingChanged(id)
             // A page on screen that just finished loading: picture it for the shelf.
             if let window = self.windowShowing(id), self.controllers[window]?.shown.contains(id) == true,
                let browser = self.pool.existing(id), !browser.isLoading {
@@ -457,6 +461,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             // Pages opened in the background start loading straight away, as on the Mac.
             if let page = store.page(id) { pool.browser(for: page) }
         case .pageClosed(let id):
+            flutter.pageClosed(id)
             nativeVideo.remove(id)
             pool.close(id)
             snapshots.remove(id)

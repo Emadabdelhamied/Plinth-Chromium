@@ -70,6 +70,7 @@ enum MainMenu {
         add(view, "End Split View", #selector(ChromiumApp.menuEndSplit(_:)), "\\", [.command, .shift], target: app)
         view.addItem(.separator())
         add(view, "Developer Tools", #selector(ChromiumApp.menuDevTools(_:)), "i", [.command, .option], target: app)
+        view.addItem(app.flutter.menuItem())
 
         let go = submenu(main, "Go")
         add(go, "Back", #selector(ChromiumApp.menuBack(_:)), "[", target: app)
