@@ -53,6 +53,9 @@ import PlinthSidebar
 /// head <query> · newwindow · window <n> · minimise <n> · closewindow <n> · tabs · appearance light|dark
 /// Spaces (Spaces/DebugSpaceSteps.swift): spaces · space new|switch|next|prev|move|profile|editor|save|delete|
 /// colour <…> · sharepin · link <url> [bundle id]
+/// Recently Closed, switching, sound, picture in picture and the blocker (DebugBatchSteps.swift): reopen (⇧⌘T) ·
+/// closed (the Recently Closed menu) · reopenitem <n> · switcher [back] (⌃Tab, ⌃⇧Tab) · switcherlet (Control let go) ·
+/// switcherstate · sound (what plays and what is muted) · mutepage · mutesite · pipstate
 /// The Flutter bar (Flutter/DebugFlutterSteps.swift): flutterrun <folder> · flutterwait [s] · flutterstate ·
 /// flutterreload · flutterrestart · flutterkey reload|restart (⌥⌘R, ⇧⌥⌘R) · flutterlog [n] · flutterlogs (open or close the log) · fluttershrink ·
 /// flutterdevtools · flutterstop · flutterprobe · flutterfind <port> · flutterbarshot <png>
@@ -472,6 +475,7 @@ enum DebugSteps {
             NSApp.terminate(nil)
         default:
             if await runSearch(command, arg, app) { break }
+            if await runBatch(command, arg, app) { break }
             if runSpaces(command, arg, app) { break }
             if await runFlutter(command, arg, app) { break }
             if await !runFeature(command, arg, app), !runGroups(command, arg, app), await !runExtensions(command, arg, app) {

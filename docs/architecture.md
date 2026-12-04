@@ -161,8 +161,17 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   it autoplays muted where the site does (X), pauses off screen and hands scrolling back to the page. A
   streamed video with no match and more than one unclaimed playlist still doesn't play. Compiling CEF with `proprietary_codecs` would make
   all of this unnecessary.
-- Not ported yet from the Mac app: content blocking (use an extension for now) and drag-and-drop
-  between windows.
+- **Content blocking is uBlock Origin Lite**, not the Mac app's own blocker. `Scripts/fetch-ublock.sh` downloads
+  it (with a key added to its manifest, so its id stays the same) and `bundle.sh` puts it in the app, which
+  loads it as an unpacked extension in every profile (BuiltInBlocker.swift). Chromium reads `--load-extension`
+  only at launch, so turning the switch on in a run that started with it off takes effect at the next launch.
+  A bare `swift build` has no blocker.
+- **Sound is seen only from `<video>` and `<audio>`.** CEF doesn't pass on Chromium's audible state (its audio
+  handler would take the sound from the speakers), so a script in each frame reports it (PageSound.swift).
+  Sound made only with Web Audio doesn't show the speaker. Muting is Chromium's own and covers all of it.
+- **Automatic picture in picture** asks over the page's DevTools session, which can claim a user gesture
+  (AutoPictureInPicture.swift). Videos macOS plays for this build (NativeVideo/) don't float.
+- Not ported yet from the Mac app: drag-and-drop between windows.
 - Shelf snapshots come from Chromium's DevTools screenshot (`Page.captureScreenshot`), which can't
   picture a hidden page, so the page on screen is pictured shortly after it's shown or finishes loading
   (Snapshots.swift). A page that was never on screen has no snapshot.

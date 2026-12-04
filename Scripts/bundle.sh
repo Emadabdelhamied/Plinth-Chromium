@@ -58,6 +58,7 @@ arch_flags=()
 [[ "$ARCH" != "$(uname -m)" ]] && arch_flags=(--arch "$ARCH")
 
 CEF_ARCH="$ARCH" Scripts/fetch-cef.sh >/dev/null
+Scripts/fetch-ublock.sh >/dev/null
 swift build -c "$CONFIG" "${arch_flags[@]}" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromium
 swift build -c "$CONFIG" "${arch_flags[@]}" ${=SWIFT_BUILD_FLAGS:-} --product PlinthChromiumHelper
 BIN="$(swift build -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
@@ -72,6 +73,8 @@ for bundle in "$BIN"/*.bundle(N); do cp -R "$bundle" "$APP/Contents/Resources/";
 ditto "Vendor/cef/Release/Chromium Embedded Framework.framework" \
       "$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
 ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+# The built-in ad blocker (BuiltInBlocker.swift), loaded as an unpacked extension.
+ditto Vendor/ublock "$APP/Contents/Resources/ublock"
 
 plist() {   # plist <path> <executable> <identifier> <is-helper>
   local agent="" types="" updates=""

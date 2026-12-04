@@ -60,6 +60,11 @@ struct StartupSettingsView: View {
                                                           set: { minutes in prefs.update { $0.sleepAfterMinutes = minutes } }))
                 }
                 SettingsDivider()
+                SettingsToggleRow(title: "Float videos when you leave their page",
+                                  caption: "A video playing with sound moves to a small window in the corner, and goes back when you return to its page.",
+                                  isOn: Binding(get: { prefs.value.autoPictureInPicture },
+                                                set: { on in prefs.update { $0.autoPictureInPicture = on } }))
+                SettingsDivider()
                 SettingsToggleRow(title: "Suggest groups",
                                   caption: "Now and then, offers to group sites you often move between.",
                                   isOn: Binding(get: { prefs.value.suggestGroups },

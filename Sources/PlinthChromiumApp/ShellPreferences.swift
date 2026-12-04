@@ -29,6 +29,12 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var sleepAfterMinutes = 30
     /// The windows that were on Home at quit (Home.swift), so they open on Home again. Cleared at launch.
     public var windowsOnHome: Set<UUID> = []
+    /// Websites (site key hosts) whose pages are always muted (PageSound.swift).
+    public var mutedSites: Set<String> = []
+    /// A video playing with sound floats in picture in picture when you leave its page (AutoPictureInPicture.swift).
+    public var autoPictureInPicture = true
+    /// The built-in ad and tracker blocker (BuiltInBlocker.swift).
+    public var blockAds = true
 
     public init() {}
 
@@ -47,6 +53,9 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         warnBeforeQuitting = (try? c.decode(Bool.self, forKey: .warnBeforeQuitting)) ?? false
         sleepAfterMinutes = (try? c.decode(Int.self, forKey: .sleepAfterMinutes)) ?? 30
         windowsOnHome = (try? c.decode(Set<UUID>.self, forKey: .windowsOnHome)) ?? []
+        mutedSites = (try? c.decode(Set<String>.self, forKey: .mutedSites)) ?? []
+        autoPictureInPicture = (try? c.decode(Bool.self, forKey: .autoPictureInPicture)) ?? true
+        blockAds = (try? c.decode(Bool.self, forKey: .blockAds)) ?? true
     }
 }
 

@@ -15,6 +15,11 @@ struct PrivacySettingsView: View {
     var body: some View {
         SettingsPage(title: "Privacy & Security") {
             SettingsCard(heading: "Protection") {
+                SettingsToggleRow(title: "Block ads and trackers",
+                                  caption: "With uBlock Origin Lite, built in. It works on this Mac, from lists that come with Lintel. If a site doesn't work, its button under Extensions lets that site through.",
+                                  isOn: Binding(get: { app.prefs.value.blockAds }, set: { app.setBlockAds($0) }))
+                if let note = app.blockerNote { SettingsNote(text: note, tone: .plain) }
+                SettingsDivider()
                 SettingsToggleRow(title: "Block third-party cookies", caption: "Stops sites from following you across other sites. Some embedded logins may need it off.", isOn: settings.binding(\.blockThirdPartyCookies))
                 SettingsDivider()
                 SettingsToggleRow(title: "Always use HTTPS", caption: "Upgrades http links to https. If a site has no secure version, Lintel asks before opening it unsecured.", isOn: settings.binding(\.httpsOnly))

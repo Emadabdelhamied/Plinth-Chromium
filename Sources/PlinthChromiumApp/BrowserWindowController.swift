@@ -252,6 +252,10 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         let divider = ids.count == 2 && !chrome.chromeHidden ? g.splitDivider(in: size, fraction: shownFraction) : nil
         if chrome.splitDivider != divider { chrome.splitDivider = divider }
 
+        // A video playing in a page that is going out of sight floats on in picture in picture, and
+        // comes back when its page does (AutoPictureInPicture.swift). Asked before the page is hidden.
+        app.autoPictureInPicture.pagesLeft(shown.filter { !ids.contains($0) })
+        app.autoPictureInPicture.pagesArrived(ids.filter { !shown.contains($0) })
         // Take away pages that are no longer on screen.
         for id in shown where !ids.contains(id) {
             app.pool.existing(id)?.attach(to: nil, frame: .zero, cornerRadius: 0)

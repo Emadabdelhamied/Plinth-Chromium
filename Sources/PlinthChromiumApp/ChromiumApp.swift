@@ -73,6 +73,19 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored var miniWindows: [MiniWindowController] = []
     /// The welcome guide, while it is open (see Welcome/WelcomeWindow.swift).
     @ObservationIgnored var welcome: WelcomeWindowController?
+    /// Pages and windows closed lately, for ⇧⌘T and File ▸ Recently Closed (RecentlyClosed.swift).
+    @ObservationIgnored var recentlyClosed = RecentlyClosedLog()
+    /// What each open, non-private page shows, so a closed one can still be named.
+    @ObservationIgnored var knownPages: [PageID: ClosedPageInfo] = [:]
+    @ObservationIgnored lazy var recentlyClosedMenu = RecentlyClosedMenu(app: self)
+    /// Pages playing sound you can hear, and pages muted on their own (PageSound.swift).
+    var soundingPages: Set<PageID> = []
+    var mutedPages: Set<PageID> = []
+    @ObservationIgnored var audibility = PageAudibility()
+    /// Videos that float on when their page goes out of sight (AutoPictureInPicture.swift).
+    @ObservationIgnored lazy var autoPictureInPicture = AutoPictureInPicture(app: self)
+    /// ⌃Tab between the pages used last (TabSwitcher.swift).
+    @ObservationIgnored lazy var tabSwitcher = TabSwitcher(app: self)
 
     /// Bumped whenever a page's loading state changes, so the chrome redraws its buttons and progress.
     var loadingTick = 0
@@ -108,12 +121,15 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         let env = ProcessInfo.processInfo.environment
         let support = Self.storageDirectory(env)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        if let paths = env["PLINTH_LOAD_EXTENSION"] {
-            PCEFRuntime.unpackedExtensions = paths.split(separator: ",").map(String.init)
-        }
+        // The developer's unpacked extensions, and the built-in ad blocker when it is on (BuiltInBlocker.swift).
+        let blockAds = ShellPreferencesStore(directory: support).value.blockAds
+        let blocker = BuiltInBlocker.folder()
+        PCEFRuntime.unpackedExtensions = BuiltInBlocker.extensionsToLoad(developer: env["PLINTH_LOAD_EXTENSION"],
+                                                                         blockAds: blockAds, blocker: blocker)
+        BuiltInBlocker.loadedThisRun = blockAds && blocker != nil
         // Plinth's password script runs in every page from the start (see ChromiumPasswordScript.swift).
         PCEFRuntime.passwordScript = ChromiumPasswordScript.source
-        PCEFRuntime.mediaScript = NativeVideoScript.source
+        PCEFRuntime.mediaScript = PageSoundScript.combined(with: NativeVideoScript.source)
         PCEFRuntime.passwordScriptTestMode = env["PLINTH_STORAGE"] != nil && env["PLINTH_STEPS"] != nil
         let cefRoot = support.appendingPathComponent("Chromium", isDirectory: true).path
         // Plinth keeps its own session (state.json). Chromium's would reopen its windows behind Plinth's.
@@ -231,13 +247,19 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
                 if let url = URL(string: text.trimmingCharacters(in: .whitespaces)) { store.openPage(url: url, in: first) }
             }
         }
-        for window in store.windows where !window.isPrivate { showController(for: window.id) }
+        for window in store.windows where !window.isPrivate {
+            for page in window.allSites.flatMap(\.pages) {
+                knownPages[page.id] = ClosedPageInfo(id: page.id, url: page.url, title: page.rawTitle.isEmpty ? page.name : page.rawTitle)
+            }
+            showController(for: window.id)
+        }
         // Scripted checks run behind whatever the user is doing (PLINTH_BACKGROUND).
         if env["PLINTH_BACKGROUND"] == nil { NSApp.activate() }
         dwellTimer = Timer.scheduledTimer(withTimeInterval: dwellInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.recordDwell() }
         }
         didFinishLaunching = true
+        tabSwitcher.start()
         extensions.start()
         startSyncIfConfigured()
         let early = pendingOpenURLs
@@ -393,6 +415,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         }
         pool.callbacks.didUpdate = { [weak self] id, url, title in
             self?.store.pageDidUpdate(id, url: url, title: title, siteNameHint: nil)
+            self?.rememberPage(id)
+            // A page that moved to another website follows that site's mute.
+            self?.applyMute(to: id)
         }
         pool.callbacks.openRequest = { [weak self] url, opener, background in
             guard let self, let window = self.store.windowID(containing: opener) ?? self.windowShowing(opener) ?? self.keyWindowID
@@ -432,6 +457,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         pool.callbacks.didClose = { [weak self] id in self?.store.closePage(id) }
         pool.callbacks.hostReady = { [weak self] id in
             for c in self?.controllers.values ?? [:].values { c.hostReady(id) }
+            self?.applyMute(to: id)
             self?.extensions.pageAppeared()
         }
         pool.callbacks.activated = { [weak self] id in
@@ -441,6 +467,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         nativeVideo.browser = { [weak self] id in self?.pool.existing(id) }
         nativeVideo.isPageShown = { [weak self] id in self?.controllers.values.contains { $0.shown.contains(id) } ?? false }
         pool.callbacks.mediaMessage = { [weak self] page, body in
+            if self?.takeSoundMessage(body, from: page) == true { return }
             guard let message = NativeVideoMessage(body) else { return }
             self?.nativeVideo.handle(message, page: page)
         }
@@ -460,13 +487,19 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         case .pageOpened(let id, _):
             // Pages opened in the background start loading straight away, as on the Mac.
             if let page = store.page(id) { pool.browser(for: page) }
+            rememberPage(id)
         case .pageClosed(let id):
+            pageDidClose(id)
+            forgetSound(id)
+            autoPictureInPicture.forget(id)
             flutter.pageClosed(id)
             nativeVideo.remove(id)
             pool.close(id)
             snapshots.remove(id)
             passwords.pageClosed(id)
         case .pagesShelved(let ids, let key):
+            // Shelved pages are the shelf's to bring back, not Recently Closed's.
+            for id in ids { knownPages[id] = nil; forgetSound(id) }
             ids.forEach(nativeVideo.remove)
             pool.close(ids)
             // Say where they went: pages that faded away should never just vanish.
@@ -475,6 +508,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             for c in controllers.values where !store.isPrivate(window: c.windowID) { c.showNotice(text) }
         case .pagesRestored(let ids, _):
             for id in ids { if let page = store.page(id) { pool.browser(for: page) } }
+            ids.forEach(rememberPage)
         case .selectionChanged(let window):
             dropStaleHome(window)
             controllers[window]?.refreshContent()
@@ -545,6 +579,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             pool.close(pages)
             privateProfiles[id] = nil
         } else if controllers.keys.contains(where: { !store.isPrivate(window: $0) }) {
+            windowWillClose(id)
             store.closeWindow(id)
         }
     }
@@ -633,7 +668,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         if let mini = keyMiniWindow { mini.window.performClose(nil); return }
         keyController?.window.performClose(nil)
     }
-    @objc func menuReopen(_ sender: Any?) { if let id = keyWindowID { store.reopenClosedPage(in: id) } }
+    @objc func menuReopen(_ sender: Any?) { if let id = keyWindowID { reopenNewest(in: id) } }
     @objc func menuNextPage(_ sender: Any?) { if let id = keyWindowID { selectAdjacent(offset: 1, in: id) } }
     @objc func menuPreviousPage(_ sender: Any?) { if let id = keyWindowID { selectAdjacent(offset: -1, in: id) } }
     @objc func menuSelectNumbered(_ sender: NSMenuItem) {
@@ -709,6 +744,10 @@ extension ChromiumApp: NSMenuItemValidation {
              #selector(menuNextSpace(_:)), #selector(menuPreviousSpace(_:)), #selector(menuSpaceNumbered(_:)),
              #selector(menuMovePageToSpace(_:)), #selector(menuMoveSiteToSpace(_:)):
             return canUseSpaceMenu(item)
+        case #selector(menuMutePage(_:)), #selector(menuMuteSite(_:)):
+            return validateSoundItem(item)
+        case #selector(menuReopen(_:)):
+            if case .window = recentlyClosed.newest { item.title = "Reopen Closed Window" } else { item.title = "Reopen Closed Page" }
         case #selector(menuBookmarkPage(_:)):
             return keyMiniWindow == nil && keyWindowID.flatMap { shownSelection(in: $0) } != nil
         default: break
