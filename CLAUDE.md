@@ -14,7 +14,7 @@ swift build
 swift test                    # every test target; no network, no running browser
 swift test --filter SpaceSwipeTests      # one suite (a regex over Target.Suite/test())
 swift test --filter PlinthSidebarTests   # one test target
-Scripts/bundle.sh             # build/Lintel.app, debug, ad hoc signed (no iCloud, no updates)
+Scripts/bundle.sh             # build/Lintel.app, debug, ad hoc signed (no iCloud, no updates); fetches uBlock Origin Lite into Vendor/ublock once
 ```
 
 `fetch-cef.sh` picks the CEF build for this Mac's processor (`CEF_ARCH=arm64|x86_64` to override) and replaces `Vendor/cef` when the version or processor changes. `ARCH=arm64|x86_64 Scripts/bundle.sh` (and `release.sh`) cross-builds for the other processor; Intel releases get their own DMG name and `appcast-intel.xml` feed. There is no linter or formatter. CI (`.github/workflows/ci.yml`) runs `swift build`, `swift test` and `Scripts/bundle.sh`. Pushing a `v*.*.*` tag runs `.github/workflows/release.yml`, which runs `release.sh` for both processors with the signing certificate, notarization login and Sparkle key from Actions secrets, and publishes the release (README, "Releasing").

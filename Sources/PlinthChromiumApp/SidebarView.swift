@@ -26,6 +26,7 @@ struct SidebarHost: View {
         let _ = app.loadingTick
         let favicons = app.pool.favicons
         let _ = favicons.images.count   // redraw when an icon arrives
+        let _ = (app.soundingPages, app.mutedPages, app.prefs.value.mutedSites)   // redraw the speakers
         let page = selected.flatMap { app.store.page($0) }
         let nav = BarNavState(hasPage: selected != nil,
                               canGoBack: selected.map(app.pool.canGoBack) ?? false,
@@ -98,7 +99,11 @@ struct SidebarHost: View {
             // With the address above the page (Settings → Startup & Pages), the sidebar leaves it out,
             // with back, forward and reload.
             showsAddress: !app.prefs.value.addressOnTop,
-            onClosePin: { app.closePinTab($0) }
+            onClosePin: { app.closePinTab($0) },
+            sound: { app.sound(of: $0) },
+            siteMuted: { app.isSiteMuted($0) },
+            onToggleMute: { app.toggleMute($0) },
+            onMuteSite: { app.setSiteMuted($0, $1) }
         )
         // The rail opens the full sidebar over the page while the pointer rests on it.
         .onHover { inside in
@@ -169,6 +174,11 @@ struct SidebarView: View {
     var showsAddress = true
     /// A pin's "Close Tab": unloads its page, which opens at the pin's home page next time.
     var onClosePin: ((SiteID) -> Void)? = nil
+    /// A page's sound, shown as a speaker that mutes or unmutes it (PageSound.swift).
+    var sound: (PageID) -> PageSound? = { _ in nil }
+    var siteMuted: (SiteKey) -> Bool = { _ in false }
+    var onToggleMute: ((PageID) -> Void)? = nil
+    var onMuteSite: ((SiteKey, Bool) -> Void)? = nil
 
     @State private var openFolder: UUID?
     @State private var closedListFolders: Set<UUID> = []
@@ -680,6 +690,15 @@ struct SidebarView: View {
                 }
             }
             Spacer(minLength: 4)
+            if let state = sound(page.id), let onToggleMute {
+                Button { onToggleMute(page.id) } label: {
+                    Image(systemName: state == .muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 10)).foregroundStyle(state == .muted ? palette.tertiary : colour)
+                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle(scale: 0.85))
+                .help(state == .muted ? "Unmute" : "Mute")
+            }
             if let role = page.splitRole {
                 Image(systemName: role == .leading ? "rectangle.lefthalf.filled" : "rectangle.righthalf.filled")
                     .font(.system(size: 10)).foregroundStyle(colour).help("In split view")
@@ -764,6 +783,15 @@ struct SidebarView: View {
     private func pageMenu(_ page: SidebarModel.PageRow, site: SidebarModel.SiteCard) -> some View {
         if !page.isCurrent, model.selected != nil { Button("Split View with Current Page") { onAction(.splitWithCurrent(page.id)) } }
         if page.splitRole != nil { Button("End Split View") { onAction(.endSplit) } }
+        if let onToggleMute, let onMuteSite {
+            if siteMuted(site.key) {
+                Button("Unmute \(site.name)") { onMuteSite(site.key, false) }
+            } else {
+                Button(sound(page.id) == .muted ? "Unmute Page" : "Mute Page") { onToggleMute(page.id) }
+                Button("Mute \(site.name)") { onMuteSite(site.key, true) }
+            }
+            Divider()
+        }
         siteMenu(site)
         Divider()
         Button("Close Page") { onAction(.closePage(page.id)) }

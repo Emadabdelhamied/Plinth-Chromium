@@ -1214,6 +1214,7 @@ bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, C
     NSString *_pendingURL;
     BOOL _closed;
     double _pendingZoom;
+    BOOL _pendingMute;
     /// Scripts sent to the renderer and waiting for an answer, by request number.
     NSMutableDictionary<NSNumber *, void (^)(id)> *_evaluations;
     CefRefPtr<DevToolsCalls> _devTools;
@@ -1368,6 +1369,7 @@ static int gNextDevToolsMessageID = 1000000;
         _pendingURL = nil;
     }
     if (_pendingZoom != 0) browser->GetHost()->SetZoomLevel(_pendingZoom);
+    if (_pendingMute) browser->GetHost()->SetAudioMuted(true);
     [self _sized];
 }
 
@@ -1401,6 +1403,12 @@ static int gNextDevToolsMessageID = 1000000;
 - (void)setZoomLevel:(double)zoomLevel {
     _pendingZoom = zoomLevel;
     if (_browser) _browser->GetHost()->SetZoomLevel(zoomLevel);
+}
+
+- (BOOL)isAudioMuted { return _browser ? _browser->GetHost()->IsAudioMuted() : _pendingMute; }
+- (void)setAudioMuted:(BOOL)audioMuted {
+    _pendingMute = audioMuted;
+    if (_browser) _browser->GetHost()->SetAudioMuted(audioMuted);
 }
 
 - (void)find:(NSString *)text forward:(BOOL)forward {

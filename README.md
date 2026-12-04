@@ -74,10 +74,15 @@ Keep Home, Work and Uni apart. Each space has its own pins, pages, shelf, name, 
 - **Switch to tab** from the command bar: open, pinned and shelved pages come up first.
 - **Groups**: Lintel notices sites you move between on several days and, now and then, offers to group them.
 - **Import** bookmarks, history and passwords from Safari, Chrome, Firefox and other browsers on the Mac, and Arc's spaces, pins and folders.
+- **Ad and tracker blocking**, on from the start: uBlock Origin Lite comes built in, and a site that doesn't work can be let through from its button.
 - **Privacy settings**: always use HTTPS, block third-party cookies, and send Global Privacy Control.
+- **Sound**: a speaker in the sidebar shows which pages are playing. Click it to mute the page, or mute a whole site from the Site menu or the page's menu.
+- **Picture in picture by itself**: leave a page while its video plays with sound, and the video floats in a small window until you go back.
+- **⌃Tab** switches between the pages you used last, as ⌘Tab does between apps.
+- **Reopen a closed window**: ⇧⌘T brings back the last window you closed with all its pages, and File → Recently Closed lists closed pages and windows.
 - **Peek** (⇧-click a link), a mini window for links from other apps, Points & Levels, and a welcome guide.
 
-Not done yet: iCloud sync in released builds, a content blocker of its own (an extension works), and a few extension features. [docs/architecture.md](docs/architecture.md) lists them all.
+Not done yet: iCloud sync in released builds and a few extension features. [docs/architecture.md](docs/architecture.md) lists them all.
 
 ## How it's built
 
@@ -118,7 +123,7 @@ It's built for your Mac's processor, Apple silicon or Intel, with the matching C
 ARCH=x86_64 Scripts/bundle.sh
 ```
 
-`fetch-cef.sh` swaps in CEF for that processor, and the next build for your own swaps it back.
+`fetch-cef.sh` swaps in CEF for that processor, and the next build for your own swaps it back. `bundle.sh` also downloads uBlock Origin Lite once into `Vendor/ublock` (`Scripts/fetch-ublock.sh`, checked against its published checksum) and puts it in the app.
 
 Run it on a throwaway profile, so your own browsing data is never touched:
 

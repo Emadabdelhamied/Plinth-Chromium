@@ -31,6 +31,10 @@ enum MainMenu {
         add(file, "Close Page", #selector(ChromiumApp.menuClosePage(_:)), "w", target: app)
         add(file, "Close Window", #selector(ChromiumApp.menuCloseWindow(_:)), "w", [.command, .shift], target: app)
         add(file, "Reopen Closed Page", #selector(ChromiumApp.menuReopen(_:)), "t", [.command, .shift], target: app)
+        let closed = NSMenuItem(title: RecentlyClosedMenu.title, action: nil, keyEquivalent: "")
+        closed.submenu = NSMenu(title: RecentlyClosedMenu.title)
+        closed.submenu?.delegate = app.recentlyClosedMenu
+        file.addItem(closed)
         file.addItem(.separator())
         add(file, "Move to Main Window", #selector(ChromiumApp.menuPromoteMini(_:)), "\r", [.command, .shift], target: app)
         let remote = NSMenuItem(title: RemotePagesMenu.title, action: nil, keyEquivalent: "")
@@ -92,6 +96,9 @@ enum MainMenu {
         add(site, "Keep on Bar", #selector(ChromiumApp.menuKeepSite(_:)), "k", [.command, .shift], target: app)
         add(site, "Pin Site", #selector(ChromiumApp.menuPinSite(_:)), "p", [.command, .shift], target: app)
         add(site, "Put Away", #selector(ChromiumApp.menuPutAway(_:)), "e", [.command, .shift], target: app)
+        site.addItem(.separator())
+        add(site, "Mute Page", #selector(ChromiumApp.menuMutePage(_:)), "", target: app)
+        add(site, "Mute Site", #selector(ChromiumApp.menuMuteSite(_:)), "", target: app)
 
         let spaces = NSMenuItem(title: SpacesMenu.title, action: nil, keyEquivalent: "")
         spaces.submenu = app.spacesMenu.build()

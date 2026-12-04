@@ -201,6 +201,8 @@ typedef NS_ENUM(NSInteger, PCEFBrowserKind) {
 @property (readonly) BOOL canGoBack;
 @property (readonly) BOOL canGoForward;
 @property (nonatomic) double zoomLevel;
+/// Chromium's tab mute: the page plays on, silently, and isn't told. Kept until the browser exists.
+@property (nonatomic, getter=isAudioMuted) BOOL audioMuted;
 /// The profile's default zoom level (0 unless the profile's default zoom was changed).
 @property (readonly) double defaultZoomLevel;
 

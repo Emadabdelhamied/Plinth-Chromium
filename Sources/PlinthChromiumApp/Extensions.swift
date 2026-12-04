@@ -512,6 +512,17 @@ final class ExtensionsController: NSObject, PCEFBrowserDelegate {
         app.controller(for: window)?.window.makeKeyAndOrderFront(nil)
     }
 
+    /// Turns an extension on or off in the profile of every open window (each profile once).
+    func setEnabledInEveryProfile(_ id: String, _ on: Bool) {
+        var done: [ExtensionProfile] = []
+        for controller in app.allControllers {
+            guard let state = profile(for: controller.windowID), !done.contains(where: { $0 === state }) else { continue }
+            done.append(state)
+            let window = controller.windowID
+            Task { @MainActor in await setEnabled(id, on, state: state, window: window) }
+        }
+    }
+
     func setEnabled(_ id: String, _ on: Bool, in window: WindowID) {
         guard let state = profile(for: window) else { return }
         Task { @MainActor in await setEnabled(id, on, state: state, window: window) }
