@@ -651,8 +651,14 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @objc func menuShelf(_ sender: Any?) { keyController?.toggleShelf() }
     @objc func menuFind(_ sender: Any?) { keyController?.openFind() }
     @objc func menuAsk(_ sender: Any?) { if keyMiniWindow == nil { keyController?.openAsk() } }
+    /// A page's Developer Tools window, when it has the keyboard: ⌘W closes it, not a page behind it.
+    private var keyDevToolsWindow: NSWindow? {
+        NSApp.keyWindow.flatMap { $0.identifier?.rawValue == "plinth.devtools" ? $0 : nil }
+    }
+
     @objc func menuClosePage(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.window.performClose(nil); return }
+        if let tools = keyDevToolsWindow { tools.performClose(nil); return }
         guard let id = keyWindowID, let controller = controllers[id] else { NSApp.keyWindow?.performClose(nil); return }
         if controller.dismissPanel() || controller.closePeek() { return }
         if let page = shownSelection(in: id), store.window(id)?.page(page) != nil {
@@ -666,6 +672,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     }
     @objc func menuCloseWindow(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.window.performClose(nil); return }
+        if let tools = keyDevToolsWindow { tools.performClose(nil); return }
         keyController?.window.performClose(nil)
     }
     @objc func menuReopen(_ sender: Any?) { if let id = keyWindowID { reopenNewest(in: id) } }

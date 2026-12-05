@@ -832,6 +832,21 @@ public:
     IMPLEMENT_REFCOUNTING(PopupClient);
 };
 
+/// The client for a page's Developer Tools. CEF would otherwise give DevTools the page's own client, so
+/// the page would take DevTools' address and title for its own, and closing DevTools would close the page.
+class DevToolsClient : public CefClient, public CefLifeSpanHandler, public CefDisplayHandler {
+public:
+    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+    CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+    void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString &title) override {
+        CefRefPtr<CefBrowserView> view = CefBrowserView::GetForBrowser(browser);
+        if (view && view->GetWindow()) view->GetWindow()->SetTitle(title);
+    }
+    void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
+    void OnBeforeClose(CefRefPtr<CefBrowser>) override { NoteBrowserClosed(); }
+    IMPLEMENT_REFCOUNTING(DevToolsClient);
+};
+
 class BrowserClient : public CefClient,
                       public CefDisplayHandler,
                       public CefLoadHandler,
@@ -930,6 +945,10 @@ public:
         if (handled) return true;
         client = new PopupClient();   // a popup keeps its own callbacks away from this page
         return false;
+    }
+    void OnBeforeDevToolsPopup(CefRefPtr<CefBrowser>, CefWindowInfo &, CefRefPtr<CefClient> &client, CefBrowserSettings &,
+                               CefRefPtr<CefDictionaryValue> &, bool *) override {
+        client = new DevToolsClient();
     }
     void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
     // window.close() in an extension's popup closes it.
@@ -1085,6 +1104,50 @@ private:
     IMPLEMENT_REFCOUNTING(PopupWindowDelegate);
 };
 
+/// Developer Tools get an ordinary window of their own, as Chrome's undocked DevTools do: beside the Lintel
+/// window when the screen has room, else over its right-hand side, and free to move, resize and close.
+/// A floating child window would sit on the page and move with it.
+class DevToolsWindowDelegate : public CefWindowDelegate {
+public:
+    explicit DevToolsWindowDelegate(CefRefPtr<CefBrowserView> view) : view_(view) {}
+    void OnWindowCreated(CefRefPtr<CefWindow> window) override {
+        window->AddChildView(view_);
+        Place(window);
+        window->Show();
+        id handle = (__bridge id)window->GetWindowHandle();
+        NSWindow *ns = [handle isKindOfClass:NSWindow.class] ? handle : [(NSView *)handle window];
+        ns.identifier = @"plinth.devtools";
+        view_->RequestFocus();
+    }
+    void OnWindowDestroyed(CefRefPtr<CefWindow>) override { view_ = nullptr; }
+    bool CanClose(CefRefPtr<CefWindow>) override {
+        CefRefPtr<CefBrowser> browser = view_ ? view_->GetBrowser() : nullptr;
+        return browser ? browser->GetHost()->TryCloseBrowser() : true;
+    }
+    cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+
+private:
+    static void Place(CefRefPtr<CefWindow> window) {
+        NSWindow *front = FrontPlinthWindow();
+        if (!front) { window->CenterWindow(CefSize(760, 720)); return; }
+        NSRect f = front.frame;
+        NSRect screen = (front.screen ?: NSScreen.mainScreen).visibleFrame;
+        CGFloat w = std::min<CGFloat>(760, std::max<CGFloat>(480, screen.size.width * 0.4));
+        CGFloat h = std::min(f.size.height, screen.size.height);
+        CGFloat x;
+        if (NSMaxX(screen) - NSMaxX(f) >= w + 8) x = NSMaxX(f) + 8;
+        else if (NSMinX(f) - NSMinX(screen) >= w + 8) x = NSMinX(f) - 8 - w;
+        else x = std::min(NSMaxX(f), NSMaxX(screen)) - w;
+        CGFloat y = std::max(NSMinY(screen), NSMaxY(f) - h);
+        // CEF counts from the top of the primary screen.
+        CGFloat primaryHeight = NSScreen.screens.firstObject.frame.size.height;
+        window->SetBounds(CefRect((int)x, (int)(primaryHeight - y - h), (int)w, (int)h));
+    }
+
+    CefRefPtr<CefBrowserView> view_;
+    IMPLEMENT_REFCOUNTING(DevToolsWindowDelegate);
+};
+
 /// Hands the main frame's text to a block (CefFrame::GetText).
 class TextVisitor : public CefStringVisitor {
 public:
@@ -1199,8 +1262,9 @@ CefRefPtr<CefBrowserViewDelegate> BrowserViewDelegate::GetDelegateForPopupBrowse
 }
 
 bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowserView> popup,
-                                                    bool) {
-    CefWindow::CreateTopLevelWindow(new PopupWindowDelegate(popup));
+                                                    bool isDevTools) {
+    if (isDevTools) CefWindow::CreateTopLevelWindow(new DevToolsWindowDelegate(popup));
+    else CefWindow::CreateTopLevelWindow(new PopupWindowDelegate(popup));
     return true;
 }
 

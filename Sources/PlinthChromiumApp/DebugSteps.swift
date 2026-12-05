@@ -33,7 +33,7 @@ import PlinthSidebar
 /// The address above the page and the page's canvas: copylink (the link before the address) · pasteboard ·
 /// chromeclick <x> <y> (a real click on Lintel's own window, in points from its top-left) · canvas (the colour the page's
 /// view shows where the page paints nothing) · pageshot [file] (Chromium's picture of the page, and its corner's colour) ·
-/// devtools <method> [json] (one DevTools method on the page). PLINTH_PASTEBOARD=<name> keeps copying off the real pasteboard.
+/// devtools <method> [json] (one DevTools method on the page) · inspect [state|close] (Developer Tools' own window). PLINTH_PASTEBOARD=<name> keeps copying off the real pasteboard.
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
 ///
@@ -191,6 +191,20 @@ enum DebugSteps {
                 }
             }
             log("devtools \(method): \(answer.replacingOccurrences(of: "\n", with: " "))")
+        case "inspect":
+            // inspect: opens Developer Tools for the selected page, as View → Developer Tools does.
+            // inspect state: its window. inspect close: closes it as its close button does.
+            let tools = NSApp.windows.filter { $0.isVisible && ["plinth.devtools", "plinth.floating-popup"].contains($0.identifier?.rawValue ?? "") }
+            switch arg {
+            case "state":
+                log("inspect: " + (tools.isEmpty ? "none" : tools.map { "\($0.identifier?.rawValue ?? "-") \(NSStringFromRect($0.frame)) title=\($0.title) child=\($0.parent != nil) key=\($0.isKeyWindow)" }.joined(separator: "; ")))
+            case "close":
+                tools.forEach { $0.performClose(nil) }
+                log("inspect: closing \(tools.count)")
+            default:
+                guard let page = window()?.selectedPageID, let browser = app.pool.existing(page) else { log("inspect: no page"); return }
+                log("inspect: \(browser.executeChromeCommand("IDC_DEV_TOOLS"))")
+            }
         case "canvas":
             // The colour the selected page's view shows where the page paints nothing (#ffffff, or #121212 for a
             // page in its dark colour scheme), with the appearance.
