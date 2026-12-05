@@ -166,6 +166,39 @@ enum NativeVideoScript {
     return 0;
   }
 
+  // The boxes around the video that cut off what overflows them, like the strip X lays a post's videos out in
+  // side by side: without them the videos scrolled out of the strip would show beside the post.
+  function clippersFor(v) {
+    var out = [];
+    var pos = getComputedStyle(v).position;
+    for (var e = v.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      // The viewport alone cuts a fixed box (Plinth does that part).
+      if (pos === 'fixed') break;
+      var cs = getComputedStyle(e);
+      // An absolutely placed box is cut only by the boxes it is placed against.
+      if (pos === 'absolute' && cs.position === 'static' && cs.transform === 'none') continue;
+      pos = cs.position;
+      if (cs.display === 'inline' || cs.display === 'contents') continue;
+      var x = cs.overflowX !== 'visible', y = cs.overflowY !== 'visible';
+      if (x || y) out.push({ e: e, x: x, y: y });
+    }
+    return out;
+  }
+  // The part of the video those boxes leave showing, in the same viewport pixels as its own place. The boxes
+  // are looked up again each second; where they are is read every time, since the strip scrolls.
+  function clipFor(t, v, r) {
+    var now = Date.now();
+    if (!t.clippers || now - t.clippersAt > 1000) { t.clippers = clippersFor(v); t.clippersAt = now; }
+    var l = r.left, top = r.top, right = r.right, bottom = r.bottom;
+    for (var i = 0; i < t.clippers.length; i++) {
+      var c = t.clippers[i], e = c.e, a = e.getBoundingClientRect();
+      var el = a.left + e.clientLeft, et = a.top + e.clientTop;
+      if (c.x) { l = Math.max(l, el); right = Math.min(right, el + e.clientWidth); }
+      if (c.y) { top = Math.max(top, et); bottom = Math.min(bottom, et + e.clientHeight); }
+    }
+    return { x: l, y: top, w: Math.max(0, right - l), h: Math.max(0, bottom - top) };
+  }
+
   var tracked = new Map();
   var nextId = 1;
   var autoplaySite = /(^|\.)(x|twitter)\.com$/i.test(location.hostname);
@@ -187,15 +220,17 @@ enum NativeVideoScript {
       var r = v.getBoundingClientRect();
       var cs = getComputedStyle(v);
       var hidden = cs.visibility === 'hidden' || cs.display === 'none' || document.visibilityState !== 'visible';
+      var c = clipFor(t, v, r);
       var m = {
         type: 'video', id: t.id, url: url, page: location.href,
         x: r.left, y: r.top, w: r.width, h: r.height,
+        cx: c.x, cy: c.y, cw: c.w, ch: c.h,
         vw: document.documentElement.clientWidth || innerWidth, vh: innerHeight,
         radius: radiusFor(v), fill: cs.objectFit === 'cover', hidden: hidden,
         muted: v.muted || autoplaySite, loop: v.loop || /\/tweet_video\//.test(url),
         autoplay: v.autoplay || autoplaySite
       };
-      var key = [m.x, m.y, m.w, m.h, m.vw, m.vh, m.radius, m.hidden].map(Math.round).join(',');
+      var key = [m.x, m.y, m.w, m.h, m.cx, m.cy, m.cw, m.ch, m.vw, m.vh, m.radius, m.hidden].map(Math.round).join(',');
       if (key !== t.last) { t.last = key; post(m); }
     }
     tracked.forEach(function (t, v) {

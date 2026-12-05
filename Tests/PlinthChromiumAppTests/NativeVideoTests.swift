@@ -45,6 +45,28 @@ import Testing
         #expect(abs(p.shownFraction - 100.0 / 225.0) < 0.01)
     }
 
+    @Test func cutsAVideoToTheStripItSitsIn() throws {
+        // X's second video in a post: half of it inside the strip, the rest scrolled out to the right.
+        guard case .video(let f) = try #require(NativeVideoMessage(body(["cx": 100, "cy": 200, "cw": 200, "ch": 225]))) else { return }
+        #expect(f.clip == CGRect(x: 100, y: 200, width: 200, height: 225))
+        let p = try #require(NativeVideoPlacement.place(f, pageSize: CGSize(width: 1500, height: 1200)))
+        #expect(p.visible == CGRect(x: 150, y: 300, width: 300, height: 338))
+        #expect(p.player.size == CGSize(width: 600, height: 337.5))   // the player keeps its size; the window shows its left half
+        #expect(abs(p.shownFraction - 0.5) < 0.01)
+    }
+
+    @Test func nothingWhenTheStripHidesAllOfIt() throws {
+        guard case .video(let f) = try #require(NativeVideoMessage(body(["x": 600, "cx": 600, "cy": 200, "cw": 0, "ch": 225]))) else { return }
+        #expect(NativeVideoPlacement.place(f, pageSize: CGSize(width: 1000, height: 800)) == nil)
+    }
+
+    @Test func noCutWhenThePageGivesNone() throws {
+        guard case .video(let f) = try #require(NativeVideoMessage(body())) else { return }
+        #expect(f.clip == nil)
+        guard case .video(let g) = try #require(NativeVideoMessage(body(["cx": "nonsense", "cy": 0, "cw": 1, "ch": 1]))) else { return }
+        #expect(g.clip == nil)
+    }
+
     @Test func nothingWhenOffScreen() throws {
         guard case .video(let f) = try #require(NativeVideoMessage(body(["y": 900]))) else { return }
         #expect(NativeVideoPlacement.place(f, pageSize: CGSize(width: 1000, height: 800)) == nil)

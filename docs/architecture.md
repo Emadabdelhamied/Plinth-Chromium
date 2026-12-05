@@ -157,7 +157,8 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   video the page streams in itself (Media Source), the file comes from the page's API responses (X lists every
   variant, including inside the JSON string of ad and website cards), matched by media id or poster image, or
   else from the HLS playlist the site's player asked for, which macOS plays too. NativeVideoController draws it with AVFoundation in a borderless child window of
-  the page's window, cut to the visible part with the page's rounded corners, with macOS's floating controls;
+  the page's window, cut to the visible part with the page's rounded corners (the viewport, and any box around
+  the video that hides what overflows it, like the strip X lays a post's videos out in), with macOS's floating controls;
   it autoplays muted where the site does (X), pauses off screen and hands scrolling back to the page. A
   streamed video with no match and more than one unclaimed playlist still doesn't play. Compiling CEF with `proprietary_codecs` would make
   all of this unnecessary.
