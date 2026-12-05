@@ -139,6 +139,12 @@ final class PeekController: NSObject, PCEFBrowserDelegate {
             browser.loadURL(url)
         case .page(let background):
             if let target { host.openFromPeek(target, background: background) }
+        case .otherApp:
+            // The card closes first, so the question isn't hidden under it.
+            guard userGesture, let target else { break }
+            let site = state.url?.host
+            _ = host.closePeek()
+            host.app.otherApps.request(target, site: site, in: host.window)
         }
         return true
     }

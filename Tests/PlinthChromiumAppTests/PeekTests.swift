@@ -17,9 +17,30 @@ import Testing
     }
 
     @Test func onlyWebAndFileAddressesPeek() {
-        #expect(LinkOpening.decide(.newWindow, userGesture: true, url: URL(string: "mailto:a@example.com")!) == .page(background: false))
         #expect(LinkOpening.decide(.newWindow, userGesture: true, url: URL(string: "chrome://extensions")!) == .page(background: false))
         #expect(LinkOpening.decide(.newWindow, userGesture: true, url: nil) == .page(background: false))
+    }
+
+    @Test func addressesForAnotherAppNeverBecomeAPage() {
+        let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
+        // Meet's "Open System Settings" is a window.open; a link can be any disposition.
+        for disposition in [LinkDisposition.foregroundTab, .backgroundTab, .newWindow, .popup, .currentTab] {
+            #expect(LinkOpening.decide(disposition, userGesture: true, url: settings) == .otherApp)
+        }
+        #expect(LinkOpening.decide(.newWindow, userGesture: true, url: URL(string: "mailto:a@example.com")!) == .otherApp)
+        #expect(LinkOpening.decide(.foregroundTab, userGesture: true, url: URL(string: "zoommtg://zoom.us/join?confno=1")!) == .otherApp)
+    }
+
+    @Test func pageSchemesStayInLintel() {
+        for address in ["https://example.com", "http://localhost:8080", "file:///tmp/a.html", "about:blank", "data:text/plain,hi",
+                        "blob:https://example.com/1", "javascript:void(0)", "chrome://settings", "chrome-extension://abc/popup.html",
+                        "devtools://devtools/bundled/inspector.html", "view-source:https://example.com", "HTTPS://EXAMPLE.COM"] {
+            #expect(!LinkOpening.belongsToOtherApp(URL(string: address)), "\(address)")
+        }
+        #expect(!LinkOpening.belongsToOtherApp(nil))
+        #expect(!LinkOpening.belongsToOtherApp(URL(string: "relative/path")))
+        #expect(LinkOpening.belongsToOtherApp(URL(string: "x-apple.systempreferences:com.apple.preference.security")))
+        #expect(LinkOpening.belongsToOtherApp(URL(string: "slack://open")))
     }
 
     @Test func commandClickOpensInTheBackgroundAndCommandShiftInFront() {

@@ -157,6 +157,8 @@ else
     helper_entitlements=(--entitlements Signing/Helper.entitlements)
   fi
   app_entitlements=()
+  # Under the hardened runtime macOS gives the camera, microphone and location only to an app entitled to them.
+  (( HARDENED )) && app_entitlements=(--entitlements Signing/App.entitlements)
   if [[ -n "$PROFILE" ]]; then
     decoded="$OUT_DIR/profile.plist"
     security cms -D -i "$PROFILE" > "$decoded"
@@ -173,6 +175,7 @@ else
     fi
     entitlements="$OUT_DIR/PlinthChromium.entitlements"
     sed "s/TEAM_ID/$TEAM_ID/g" Signing/PlinthChromium.entitlements > "$entitlements"
+    (( HARDENED )) && /usr/libexec/PlistBuddy -c "Merge Signing/App.entitlements" "$entitlements" >/dev/null
     # A Developer ID (distribution) profile talks to CloudKit's Production environment; a development one
     # (it allows a debugger) to Development.
     if [[ "$(pb Entitlements:get-task-allow || echo false)" != "true" ]]; then

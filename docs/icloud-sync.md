@@ -54,7 +54,8 @@ fills the team into `Signing/PlinthChromium.entitlements`, embeds the profile as
 `Contents/embedded.provisionprofile` and signs the framework, the five helpers and the app. A Developer ID
 profile also gets `com.apple.developer.icloud-container-environment = Production`; a development one talks
 to CloudKit's Development environment. For a build you notarize, add `--hardened` (the hardened runtime,
-with `Signing/Helper.entitlements` for Chromium's JIT in its helpers), then notarize and staple as usual.
+with `Signing/Helper.entitlements` for Chromium's JIT in its helpers, and `Signing/App.entitlements` merged into
+the app's for the camera, microphone and location), then notarize and staple as usual.
 
 Check it with `codesign -d --entitlements - "build/Lintel.app"`: the container should be listed.
 Sign in to iCloud on the Mac, open Plinth, and turn on **Lintel ▸ iCloud Sync**.

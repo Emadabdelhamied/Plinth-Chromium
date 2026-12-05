@@ -20,6 +20,9 @@ extension DebugSteps {
         case "bookmark":
             app.keyController?.bookmarkCurrentPage()
             log("panel: \(app.keyController.map { String(describing: $0.chrome.panel) } ?? "-")")
+        case "otherapp":
+            // otherapp open|cancel|ask: how a link for another app (System Settings, Mail) is answered.
+            app.otherApps.debugAnswer = ["open": true, "cancel": false][arg]
         case "bookmarks":
             app.keyController?.toggleBookmarks()
         case "history":

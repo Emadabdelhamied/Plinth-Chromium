@@ -18,6 +18,8 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
         var peekRequest: (URL, _ opener: PageID) -> Void = { _, _ in }
         /// A main-frame navigation; return false to cancel it.
         var shouldNavigate: (PageID, URL, _ linkClick: Bool) -> Bool = { _, _, _ in true }
+        /// The page asked for an address that another app opens, such as System Settings or Mail (OtherApps.swift).
+        var otherAppRequest: (URL, _ from: PageID) -> Void = { _, _ in }
         var loadingChanged: (PageID) -> Void = { _ in }
         var fullscreenChanged: (PageID, Bool) -> Void = { _, _ in }
         var didClose: (PageID) -> Void = { _ in }
@@ -251,12 +253,22 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
             if let id = id(of: browser), let target { callbacks.peekRequest(target, id) }
         case .page(let background):
             if let id = id(of: browser), let target { callbacks.openRequest(target, id, background) }
+        case .otherApp:
+            // Never a blank page for it. Only a click may ask, so a page can't keep asking by itself.
+            if userGesture, let id = id(of: browser), let target { callbacks.otherAppRequest(target, id) }
         }
         return true
     }
 
     func browser(_ browser: PCEFBrowser, shouldNavigateTo url: String, linkClick: Bool, isRedirect: Bool) -> Bool {
-        guard let id = id(of: browser), let target = URL(string: url), !isRedirect else { return true }
+        guard let id = id(of: browser), let target = URL(string: url) else { return true }
+        // An address for another app stays out of the page, which would otherwise show it blank. A click, or a
+        // redirect from a page the person opened (a meeting link that starts its app), may ask to open it.
+        if LinkOpening.belongsToOtherApp(target) {
+            if linkClick || isRedirect { callbacks.otherAppRequest(target, id) }
+            return false
+        }
+        guard !isRedirect else { return true }
         return callbacks.shouldNavigate(id, target, linkClick)
     }
 
