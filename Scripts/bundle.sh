@@ -77,9 +77,11 @@ ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 ditto Vendor/ublock "$APP/Contents/Resources/ublock"
 
 plist() {   # plist <path> <executable> <identifier> <is-helper>
-  local agent="" types="" updates=""
+  local agent="" types="" updates="" transport=""
   [[ "$4" == "1" ]] && agent="<key>LSUIElement</key><true/>"
   # The sidebar's drag payloads (sites, pages, pins). macOS drops drags of undeclared types.
+  # The Toolbox's Request tool sends to any address, plain http included, like the pages do.
+  [[ "$4" == "0" ]] && transport="<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>"
   [[ "$4" == "0" ]] && types="<key>UTExportedTypeDeclarations</key><array>
     <dict><key>UTTypeIdentifier</key><string>io.github.emadabdelhamied.lintel.site</string>
       <key>UTTypeDescription</key><string>Lintel page</string>
@@ -123,6 +125,7 @@ plist() {   # plist <path> <executable> <identifier> <is-helper>
     <key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array>
   </dict></array>
   $agent
+  $transport
   $types
   $updates
 </dict></plist>

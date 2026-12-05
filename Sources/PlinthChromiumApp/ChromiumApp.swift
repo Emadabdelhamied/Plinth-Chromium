@@ -47,6 +47,10 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored lazy var spacesMenu = SpacesMenu(app: self)
     /// The Flutter bar and Lintel's own Flutter runs (Flutter/).
     @ObservationIgnored lazy var flutter = FlutterController(app: self)
+    /// Pages shown as a phone, tablet or screen (Devices/).
+    @ObservationIgnored lazy var devices = DeviceFrames(app: self)
+    /// JSON to Dart, File to Markdown and Request, in a window of their own (Toolbox/).
+    @ObservationIgnored lazy var toolbox = ToolboxController(app: self)
     @ObservationIgnored private(set) var extensions: ExtensionsController!
     @ObservationIgnored private(set) var downloads: DownloadsModel!
     @ObservationIgnored private(set) var storageDirectory: URL!
@@ -493,6 +497,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             forgetSound(id)
             autoPictureInPicture.forget(id)
             flutter.pageClosed(id)
+            devices.pageClosed(id)
             nativeVideo.remove(id)
             pool.close(id)
             snapshots.remove(id)

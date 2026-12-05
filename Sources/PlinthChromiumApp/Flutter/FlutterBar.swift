@@ -58,6 +58,10 @@ extension FlutterController {
     /// The page the bar sits on, in screen coordinates (the page area, before a run's page exists).
     private func pageRect(for target: FlutterBarTarget?, in controller: BrowserWindowController) -> NSRect? {
         guard target != nil else { return nil }
+        // A page shown as a device: below the device, in its room.
+        if let page = target?.page, let stage = app.devices.stage(for: page, in: controller.windowID) {
+            return controller.window.convertToScreen(stage.room)
+        }
         if let page = target?.page, let frame = controller.chrome.attached[page] { return controller.window.convertToScreen(frame) }
         let size = controller.window.contentView?.bounds.size ?? controller.window.frame.size
         return controller.window.convertToScreen(controller.geometry.pageFrame(in: size))
@@ -243,9 +247,21 @@ struct FlutterBarView: View {
             Divider().frame(height: 18).padding(.horizontal, 3)
             BarButton(icon: "text.alignleft", badge: state.logsOpen ? 0 : session.unreadErrors, selected: state.logsOpen,
                       help: state.logsOpen ? "Hide the log" : "Show the log") { flutter.toggleLogs(in: windowID) }
-            BarButton(icon: "gauge.with.dots.needle.33percent", enabled: session.devTools != nil,
-                      help: session.devTools == nil ? "DevTools opens once flutter is connected" : "Open Flutter DevTools beside the app") {
-                flutter.openDevTools(for: session, in: windowID)
+            if let page = state.target?.page {
+                let framed = flutter.app.devices.isFramed(page)
+                BarButton(icon: "iphone", selected: framed,
+                          help: framed ? "Stop showing the app as a device (⇧⌘M)" : "Show the app as a phone or tablet (⇧⌘M)") {
+                    flutter.app.devices.toggle(page)
+                }
+            }
+            // Flutter DevTools, and Lintel's own tools for app work (Toolbox/).
+            BarMenu(icon: "gauge.with.dots.needle.33percent", help: "DevTools and tools") {
+                Button("Flutter DevTools Beside the App") { flutter.openDevTools(for: session, in: windowID) }
+                    .disabled(session.devTools == nil)
+                Divider()
+                ForEach(ToolboxTool.allCases) { tool in
+                    Button(tool.title) { flutter.app.toolbox.open(tool) }
+                }
             }
             if session.kind == .lintel, session.isRunningProcess {
                 BarButton(icon: "stop.fill", help: "Stop the app (ends flutter run)") { session.stop() }
@@ -359,6 +375,38 @@ private struct BarButton: View {
         if prominent { return Brand.blue.opacity(hovering && enabled ? 0.85 : 1) }
         if selected { return BarStyle.ink(scheme).opacity(0.12) }
         return hovering && enabled ? BarStyle.ink(scheme).opacity(0.08) : .clear
+    }
+}
+
+/// A bar button that opens a menu.
+private struct BarMenu<Items: View>: View {
+    var icon: String
+    var help: String
+    @ViewBuilder var items: Items
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            HStack(spacing: 2) {
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.7)
+            }
+            .foregroundStyle(BarStyle.ink(scheme))
+            .padding(.horizontal, 6)
+            .frame(minWidth: 28, minHeight: 26)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? BarStyle.ink(scheme).opacity(0.08) : .clear))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

@@ -73,6 +73,15 @@ struct WindowRoot: View {
 
             ZStack(alignment: .topLeading) {
                 Surface(holes: holes, radius: radius, palette: palette, tint: tint)
+                // Pages shown as a device: their room, the bezel and the device's toolbar (Devices/).
+                if !chrome.chromeHidden {
+                    ForEach(Array(app.devices.stages[controller.windowID] ?? [:]), id: \.key) { page, stage in
+                        if let state = app.devices.state(of: page) {
+                            DeviceStage(app: app, page: page, state: state, room: flip(stage.room), screen: flip(stage.screen),
+                                        scale: stage.scale, radius: radius, palette: palette)
+                        }
+                    }
+                }
                 // A page whose window is still being made shows as a blank sheet, not a hole to the desktop.
                 ForEach(Array(pending.enumerated()), id: \.offset) { _, r in
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -462,10 +471,20 @@ struct OverlayRoot: View {
             ZStack(alignment: .topLeading) {
                 // Rounds the pages' corners by covering them with the surface colour.
                 if !chrome.chromeHidden {
-                    CornerCaps(frames: chrome.attached.values.map { r in
+                    let framed = app.devices.stages[controller.windowID] ?? [:]
+                    CornerCaps(frames: chrome.attached.filter { framed[$0.key] == nil }.values.map { r in
                         CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)
                     }, radius: g.cornerRadius, colour: ShellPalette(scheme, isPrivate: controller.isPrivate).surface,
                        tint: app.spaceTint(in: controller.windowID, scheme))
+                    // A page shown as a device is rounded like the device's screen, inside its bezel.
+                    ForEach(Array(framed), id: \.key) { page, stage in
+                        if let r = chrome.attached[page], let state = app.devices.state(of: page) {
+                            DeviceScreenCorners(state: state, room: Self.place(stage.room, like: stage.screen, at: r, height: size.height),
+                                                screen: Self.place(stage.screen, like: stage.screen, at: r, height: size.height),
+                                                scale: stage.scale, radius: g.cornerRadius,
+                                                palette: ShellPalette(scheme, isPrivate: controller.isPrivate))
+                        }
+                    }
                 }
                 // The peek card's page, rounded against the card's body (Peek/PeekController.swift).
                 if let r = chrome.peekPage {
@@ -516,6 +535,13 @@ struct OverlayRoot: View {
         }
         .ignoresSafeArea()
         .preferredColorScheme(controller.isPrivate ? .dark : nil)
+    }
+
+    /// A device stage's rect (laid out in the window's content, from the bottom) in the overlay, from the top.
+    /// The overlay sits elsewhere, so it moves by however far apart the stage's screen and the page's window are.
+    static func place(_ rect: CGRect, like screen: CGRect, at page: CGRect, height: CGFloat) -> CGRect {
+        let moved = rect.offsetBy(dx: page.minX - screen.minX, dy: page.minY - screen.minY)
+        return CGRect(x: moved.minX, y: height - moved.maxY, width: moved.width, height: moved.height)
     }
 }
 

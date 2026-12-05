@@ -246,9 +246,11 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         let size = contentSize
         let g = geometry
         let shownFraction = ids.count == 2 ? (liveSplitFraction ?? fraction) : fraction
-        let frames: [CGRect] = ids.count == 2
+        let rooms: [CGRect] = ids.count == 2
             ? { let (a, b) = g.splitFrames(in: size, fraction: shownFraction); return [a, b] }()
             : ids.isEmpty ? [] : [g.pageFrame(in: size)]
+        // A page shown as a device gets the device's screen, centred in its room (Devices/).
+        let frames = app.devices.place(rooms, pages: ids, in: self)
         let divider = ids.count == 2 && !chrome.chromeHidden ? g.splitDivider(in: size, fraction: shownFraction) : nil
         if chrome.splitDivider != divider { chrome.splitDivider = divider }
 
@@ -272,7 +274,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
             guard let page = app.store.page(id) else { continue }
             let browser = app.pool.browser(for: page)
             if browser.hostWindow != nil {
-                browser.attach(to: window, frame: window.convertToScreen(frame), cornerRadius: g.cornerRadius)
+                browser.attach(to: window, frame: window.convertToScreen(frame),
+                              cornerRadius: app.devices.cornerRadius(for: id, in: windowID) ?? g.cornerRadius)
                 if chrome.attached[id] != frame { chrome.attached[id] = frame }
             } else {
                 pending.append(frame)   // drawn as a blank page until Chromium's window exists
@@ -563,6 +566,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         if let card = resumeCardWindow { window.removeChildWindow(card); card.orderOut(nil) }
         app.loyalty?.celebration.windowClosing(windowID)
         app.flutter.windowClosed(windowID)
+        app.devices.windowClosed(windowID)
         window.removeChildWindow(overlay)
         overlay.orderOut(nil)
         if let titleClickMonitor { NSEvent.removeMonitor(titleClickMonitor) }
