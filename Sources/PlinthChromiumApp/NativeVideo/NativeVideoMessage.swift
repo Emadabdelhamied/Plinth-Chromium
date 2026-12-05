@@ -28,6 +28,9 @@ struct NativeVideoFrame: Equatable {
     var url: URL
     var page: URL?
     var rect: CGRect
+    /// The part of `rect` the boxes around it leave showing (a scrolling strip, a box that hides overflow),
+    /// or nil when the page didn't say.
+    var clip: CGRect?
     var viewport: CGSize
     var radius: CGFloat
     var fill: Bool
@@ -48,6 +51,10 @@ struct NativeVideoFrame: Equatable {
         self.url = url
         page = (body["page"] as? String).flatMap(URL.init(string:))
         rect = CGRect(x: x, y: y, width: w, height: h)
+        if let cx = number("cx"), let cy = number("cy"), let cw = number("cw"), let ch = number("ch"),
+           [cx, cy, cw, ch].allSatisfy(\.isFinite) {
+            clip = CGRect(x: cx, y: cy, width: max(0, cw), height: max(0, ch))
+        }
         viewport = CGSize(width: vw, height: vh)
         radius = CGFloat(max(0, min(number("radius") ?? 0, 64)))
         fill = flag("fill")
@@ -60,7 +67,7 @@ struct NativeVideoFrame: Equatable {
 
 /// Where a native video goes over the page.
 struct NativeVideoPlacement: Equatable {
-    /// The part of the video inside the viewport, in the page view's points (top-left origin).
+    /// The part of the video inside the viewport and the boxes around it, in the page view's points (top-left origin).
     var visible: CGRect
     /// The whole video, relative to `visible`'s origin (it can stick out where the page cuts it off).
     var player: CGRect
@@ -71,10 +78,13 @@ struct NativeVideoPlacement: Equatable {
     static func place(_ frame: NativeVideoFrame, pageSize: CGSize) -> NativeVideoPlacement? {
         guard frame.viewport.width > 0, pageSize.width > 0, frame.rect.width >= 2, frame.rect.height >= 2 else { return nil }
         let scale = pageSize.width / frame.viewport.width
-        let full = CGRect(x: frame.rect.minX * scale, y: frame.rect.minY * scale,
-                          width: frame.rect.width * scale, height: frame.rect.height * scale)
-        let viewport = CGRect(origin: .zero, size: pageSize)
-        let visible = full.intersection(viewport).integral
+        func points(_ r: CGRect) -> CGRect {
+            CGRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale)
+        }
+        let full = points(frame.rect)
+        var shown = full.intersection(CGRect(origin: .zero, size: pageSize))
+        if let clip = frame.clip { shown = shown.intersection(points(clip)) }
+        let visible = shown.integral
         guard !visible.isNull, visible.width >= 2, visible.height >= 2 else { return nil }
         let player = full.offsetBy(dx: -visible.minX, dy: -visible.minY)
         let fraction = (visible.width * visible.height) / max(1, full.width * full.height)
