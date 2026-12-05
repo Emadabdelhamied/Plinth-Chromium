@@ -59,6 +59,12 @@ import PlinthSidebar
 /// The Flutter bar (Flutter/DebugFlutterSteps.swift): flutterrun <folder> · flutterwait [s] · flutterstate ·
 /// flutterreload · flutterrestart · flutterkey reload|restart (⌥⌘R, ⇧⌥⌘R) · flutterlog [n] · flutterlogs (open or close the log) · fluttershrink ·
 /// flutterdevtools · flutterstop · flutterprobe · flutterfind <port> · flutterbarshot <png>
+/// The device frame (Devices/DebugDeviceSteps.swift): device [on|off|<device id>] · devicekey (⇧⌘M) · devicerotate ·
+/// devicescheme light|dark|system · devicesize <w>x<h> [ios|android|desktop] · devicestate (frames, and what the page sees)
+/// The Toolbox (Toolbox/DebugToolboxSteps.swift): toolbox [jsonToDart|markdown|request|close] · dart <json|@file> ·
+/// dartoption <name>=<value> · dartcode [n] · md <path>|page|paste|link <url> · mdoption <name>=<value> · mdtext [n] ·
+/// request [METHOD] <url> · requestcurl <command> · requestheader <Name: value> · requestbody json|text|xml <text|@file> ·
+/// requestvar <name>=<value> [secret] · requestcode curl|http|dio · requestnew · requesthistory [n] · toolboxsave [secret to look for]
 @MainActor
 enum DebugSteps {
     static func runIfRequested(_ app: ChromiumApp) {
@@ -492,6 +498,8 @@ enum DebugSteps {
             if await runBatch(command, arg, app) { break }
             if runSpaces(command, arg, app) { break }
             if await runFlutter(command, arg, app) { break }
+            if await runDevices(command, arg, app) { break }
+            if await runToolbox(command, arg, app) { break }
             if await !runFeature(command, arg, app), !runGroups(command, arg, app), await !runExtensions(command, arg, app) {
                 log("unknown step \(command)")
             }
