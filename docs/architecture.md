@@ -171,6 +171,10 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   Sound made only with Web Audio doesn't show the speaker. Muting is Chromium's own and covers all of it.
 - **Automatic picture in picture** asks over the page's DevTools session, which can claim a user gesture
   (AutoPictureInPicture.swift). Videos macOS plays for this build (NativeVideo/) don't float.
+- **Developer Tools open in a window of their own**, as Chrome's undocked DevTools do, beside the Lintel window
+  when the screen has room; they can't dock into the page. CEF would give them the page's own client, so the
+  page took DevTools' address for its own and closing DevTools dropped the page: PlinthCEF gives them their own
+  (`DevToolsClient`, `OnBeforeDevToolsPopup`). ⌘W closes them when they have the keyboard.
 - Not ported yet from the Mac app: drag-and-drop between windows.
 - Shelf snapshots come from Chromium's DevTools screenshot (`Page.captureScreenshot`), which can't
   picture a hidden page, so the page on screen is pictured shortly after it's shown or finishes loading
