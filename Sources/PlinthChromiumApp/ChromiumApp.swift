@@ -51,6 +51,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored lazy var devices = DeviceFrames(app: self)
     /// JSON to Dart, File to Markdown and Request, in a window of their own (Toolbox/).
     @ObservationIgnored lazy var toolbox = ToolboxController(app: self)
+    /// Links for another app on the Mac, such as System Settings or Mail: asked about, then opened by macOS.
+    @ObservationIgnored lazy var otherApps = OtherApps(app: self)
     @ObservationIgnored private(set) var extensions: ExtensionsController!
     @ObservationIgnored private(set) var downloads: DownloadsModel!
     @ObservationIgnored private(set) var storageDirectory: URL!
@@ -444,6 +446,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             }
             return false
         }
+        pool.callbacks.otherAppRequest = { [weak self] url, page in self?.otherApps.request(url, from: page) }
         pool.callbacks.loadingChanged = { [weak self] id in
             guard let self else { return }
             self.loadingTick &+= 1

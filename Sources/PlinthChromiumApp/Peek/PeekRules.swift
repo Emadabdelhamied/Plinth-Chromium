@@ -32,11 +32,27 @@ enum LinkOpening: Equatable, Sendable {
     case peek
     /// A new page in the window; `background` for ⌘-click and middle-click.
     case page(background: Bool)
+    /// An address for another app on the Mac, such as System Settings, Mail or Zoom. A page for it would stay
+    /// blank: Chromium doesn't hand these to macOS by itself.
+    case otherApp
 
     /// The schemes a peek card shows, as on the Mac (`WebViewPool.reportedSchemes`).
     static let peekSchemes: Set<String> = ["http", "https", "file"]
 
+    /// The schemes Chromium shows inside a page. Any other scheme belongs to an app on the Mac.
+    static let pageSchemes: Set<String> = [
+        "http", "https", "file", "about", "data", "blob", "filesystem", "javascript", "view-source",
+        "chrome", "chrome-extension", "chrome-untrusted", "chrome-search", "chrome-error", "devtools", "ws", "wss",
+    ]
+
+    /// True for an address that only another app can open, such as x-apple.systempreferences: or mailto:.
+    static func belongsToOtherApp(_ url: URL?) -> Bool {
+        guard let scheme = url?.scheme?.lowercased(), !scheme.isEmpty else { return false }
+        return !pageSchemes.contains(scheme)
+    }
+
     static func decide(_ disposition: LinkDisposition, userGesture: Bool, url: URL?) -> LinkOpening {
+        if belongsToOtherApp(url) { return .otherApp }
         switch disposition {
         case .popup:
             return .popup
