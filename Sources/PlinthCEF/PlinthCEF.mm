@@ -280,6 +280,8 @@ static void (^gSaveChooser)(NSString *, void (^)(NSString *)) = nil;
 static std::atomic<bool> gGlobalPrivacyControl{false};
 /// The renderer helper's switch for navigator.globalPrivacyControl (see PlinthChromiumHelper/main.mm).
 static const char *kGPCSwitch = "plinth-gpc";
+/// The default profile's folder under the root cache path. Spaces on another profile use siblings of it.
+static const char *kDefaultProfileFolder = "Default";
 
 
 /// The folder of the profile a browser belongs to ("" for a private one).
@@ -367,6 +369,10 @@ public:
         commandLine->AppendSwitch("no-startup-window");
         commandLine->AppendSwitch("disable-session-crashed-bubble");
         commandLine->AppendSwitch("hide-crash-restore-bubble");
+        // Chromium starts on the profile used last (Local State's profile.last_used), and CEF makes that
+        // the global context whatever CefSettings.cache_path says. After a run that ended in a space on
+        // another profile, the default space's pages would open with that space's cookies and sign-ins.
+        commandLine->AppendSwitchWithValue("profile-directory", kDefaultProfileFolder);
         // Chrome's own split view draws an outline and shadow around page contents, which shows as a
         // frame inside Plinth's page hole. Plinth has its own split view.
         std::string disabled = commandLine->GetSwitchValue("disable-features").ToString();
@@ -452,7 +458,7 @@ static CefRefPtr<CefValue> CefValueFromNSObject(id object);
     settings.no_sandbox = true;
     settings.persist_session_cookies = true;
     CefString(&settings.root_cache_path) = CefFromNSString(cachePath);
-    CefString(&settings.cache_path) = CefFromNSString([cachePath stringByAppendingPathComponent:@"Default"]);
+    CefString(&settings.cache_path) = CefFromNSString([cachePath stringByAppendingPathComponent:@(kDefaultProfileFolder)]);
     NSString *locale = NSLocale.preferredLanguages.firstObject;
     if (locale) CefString(&settings.locale) = CefFromNSString(locale);
 
@@ -680,6 +686,10 @@ private:
         ApplyPlinthPreferences(shared->_context);
         shared.path = NSStringFromCef(shared->_context->GetCachePath());
         shared->_ready = YES;
+        // Another profile here would mix the default space's sign-ins with that space's (see --profile-directory).
+        if (![shared.path.lastPathComponent isEqualToString:@(kDefaultProfileFolder)]) {
+            NSLog(@"Plinth: Chromium's default profile is %@, not %s", shared.path.lastPathComponent, kDefaultProfileFolder);
+        }
     }
     return shared;
 }

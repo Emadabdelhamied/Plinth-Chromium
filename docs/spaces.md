@@ -33,7 +33,10 @@ new fields are optional.
 
 ## Profiles (Chromium)
 
-The default profile is `Chromium/Default`, as before. Every other profile is a CEF request context
+The default profile is `Chromium/Default`, as before. Chromium would otherwise start on the profile used
+last (`profile.last_used` in `Local State`), and CEF makes that the global context, so the app passes
+`--profile-directory=Default`. Without it, a run that ended in a space on another profile gave the
+default space's pages that space's cookies and sign-ins next time. Every other profile is a CEF request context
 with its own `cache_path`, `Chromium/Profile-<id>`, a direct child of the root cache path as Chrome
 requires. A profile is created asynchronously, so a browser asked for before it is ready is made when
 it is. Preferences are applied to each profile. Extensions are installed per profile, and Plinth's
