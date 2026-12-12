@@ -53,6 +53,10 @@ import PlinthSidebar
 /// welcomeback · welcomego <card> · welcomeskip · welcomeimport · welcomekey <key> · peek <url> · peekstate · peekopen ·
 /// peekclose · peekfocuspage · key <key> · peekclickout · shiftclick <css>
 ///
+/// Popups (DebugPopupSteps.swift): popup state|close|expand|split|back|reload|clickout|button <0-2>|escape|cmdw|
+/// eval <js>|click <css> (window.open cards; `click <css>` on the page is the real click that opens one) ·
+/// fullscreen on|off (the macOS full screen of the key window)
+///
 /// The level-up card (LevelUp/DebugLevelUpSteps.swift): levelup [n] [from m] [still] · levelup state|dismiss|live|…
 /// Group suggestions (DebugGroupSteps.swift): groupuse <rounds> · groupoffer · groupstate · groupnotnow ·
 /// groupnever · groupson
@@ -510,6 +514,14 @@ enum DebugSteps {
             log("promote: minis=\(app.miniWindows.count) selected=\(page.flatMap { store.page($0)?.url.absoluteString } ?? "-") sameBrowser=\(kept)")
         case "levelup":
             await levelUpStep(arg, app)
+        case "popup":
+            await runPopup(arg, app, wid)
+        case "fullscreen":
+            // fullscreen on|off: the window's own macOS full screen (not a page's).
+            guard let window = app.controller(for: wid)?.window else { log("fullscreen: no window"); return }
+            if window.styleMask.contains(.fullScreen) != (arg == "on") { window.toggleFullScreen(nil) }
+            try? await Task.sleep(for: .seconds(2))
+            log("fullscreen: \(window.styleMask.contains(.fullScreen)) frame=\(NSStringFromRect(window.frame))")
         case "quit":
             NSApp.terminate(nil)
         default:

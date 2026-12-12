@@ -33,6 +33,10 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
         var mediaMessage: (PageID, [AnyHashable: Any]) -> Void = { _, _ in }
         /// The page's docked Developer Tools opened or closed.
         var inspectorChanged: (PageID) -> Void = { _ in }
+        /// A scripted popup of this page: true when it is shown in the window (Popups/).
+        var popupRequest: (PCEFBrowser, _ opener: PageID) -> Bool = { _, _ in false }
+        /// The page's browser is closing, so its popups close with it.
+        var pageClosing: (PageID) -> Void = { _ in }
     }
 
     var callbacks = Callbacks()
@@ -141,6 +145,7 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
     func close(_ id: PageID) {
         asleep.remove(id)
         guard let b = browsers.removeValue(forKey: id) else { return }
+        callbacks.pageClosing(id)
         closing.insert(ObjectIdentifier(b))
         progress[id] = nil
         // Hide it first: Chromium can take a while to tear the window down, and a page put away from
@@ -270,7 +275,7 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
         PCEFRuntime.log("open request: disposition=\(LinkDisposition(disposition)) gesture=\(userGesture)")
         switch LinkOpening.decide(LinkDisposition(disposition), userGesture: userGesture, url: target) {
         case .popup:
-            // Scripted popups (sign-in windows) keep their own small window and their opener.
+            // Scripted popups (sign-in windows) stay the browser Chromium makes, with their opener (see takePopup).
             return false
         case .peek:
             if let id = id(of: browser), let target { callbacks.peekRequest(target, id) }
@@ -281,6 +286,11 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
             if userGesture, let id = id(of: browser), let target { callbacks.otherAppRequest(target, id) }
         }
         return true
+    }
+
+    func browser(_ browser: PCEFBrowser, takePopup popup: PCEFBrowser) -> Bool {
+        guard let id = id(of: browser) else { return false }
+        return callbacks.popupRequest(popup, id)
     }
 
     func browser(_ browser: PCEFBrowser, shouldNavigateTo url: String, linkClick: Bool, isRedirect: Bool) -> Bool {
@@ -311,6 +321,7 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
         // Chromium closed it by itself (window.close() from the page): the store drops the page.
         if let id {
             browsers[id] = nil
+            callbacks.pageClosing(id)
             callbacks.didClose(id)
         }
     }

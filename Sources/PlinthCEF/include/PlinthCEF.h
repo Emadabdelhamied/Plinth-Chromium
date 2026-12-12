@@ -201,6 +201,10 @@ typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {
 /// The page's Developer Tools opened or closed. A delegate that answers this docks them itself (see
 /// `inspectorWindow`); for any other they get a window of their own.
 - (void)browserInspectorChanged:(PCEFBrowser *)browser;
+/// A scripted popup (window.open) of this page is about to be made. To show it inside the shell, set
+/// `popup.delegate`, keep `popup` and return YES: it is the very browser Chromium makes, opener and all,
+/// and gets a `hostWindow` as a page does. NO, or not implemented, gives it a window of its own.
+- (BOOL)browser:(PCEFBrowser *)browser takePopup:(PCEFBrowser *)popup;
 @end
 
 typedef NS_ENUM(NSInteger, PCEFBrowserKind) {

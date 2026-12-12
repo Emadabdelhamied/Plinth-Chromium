@@ -495,6 +495,12 @@ struct OverlayRoot: View {
                     CornerCaps(frames: [CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)],
                                radius: PeekLayout.pageRadius, colour: PanelPalette(scheme).inputFill)
                 }
+                // And a popup card's page (Popups/).
+                if let r = chrome.popupPage {
+                    CornerCaps(frames: [CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)],
+                               radius: PopupLayout.pageRadius,
+                               colour: PanelPalette(controller.isPrivate ? .dark : scheme).inputFill)
+                }
                 if chrome.flyoutOpen {
                     // A click on the page side closes the flyout.
                     Color.black.opacity(0.06)

@@ -380,8 +380,10 @@ extension ChromiumApp {
         controller(for: target)?.window.makeKeyAndOrderFront(nil)
     }
 
-    /// ⇧⌘↩: a mini window's page moves into a main window; a peek card's page opens as a page.
+    /// ⇧⌘↩: a mini window's page moves into a main window; a peek card's or popup's page opens as a page.
     @objc func menuPromoteMini(_ sender: Any?) {
-        if let mini = keyMiniWindow { promote(mini) } else { keyController?.promotePeek() }
+        if let mini = keyMiniWindow { promote(mini) }
+        else if keyController?.popupCard?.popup != nil { keyController?.expandPopup(split: false) }
+        else { keyController?.promotePeek() }
     }
 }

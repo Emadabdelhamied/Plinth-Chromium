@@ -204,6 +204,14 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   child window above the pages (backdrop and the shared `PeekCardView`), the previewed page is its own
   `PCEFBrowser` placed over the card's body, and the overlay rounds its corners. Open as Page hands the same
   browser to the pool. The backdrop leaves the title strip clear, so the traffic lights stay usable.
+- Scripted popups (`window.open`, blank windows the page fills in, sign-in windows) show as a card over the
+  page area (`Popups/`), with the same window stacking as Peek. The popup is the very browser Chromium makes, so
+  its opener, `postMessage` and `window.close()` work: `OnBeforePopup` hands the shell a `PCEFBrowser` for it
+  (`-browser:takePopup:`), which gets a page's kind of window once Chromium has made its view. Open as Page and
+  Open in Split View give that same browser to the pool. A popup belongs to its page and closes with it; a popup
+  of a popup stacks on top. The size and position a page asks for are ignored. Popups of anything else (a peek,
+  a mini window, an extension) still get a window of their own, which is kept out of full screen. Those still
+  open at quit are not closed by the shell, so Chromium keeps the app running until they are.
 - The welcome guide is this build's own (Welcome/), shown on a new profile's first launch as a child window
   of the browser window, above its overlay.
 - The resume card floats in a small child window of its own, above the pages and below the overlay, so its

@@ -122,6 +122,15 @@ static NSWindow *FrontPlinthWindow(void) {
     return nil;
 }
 
+/// A floating window must never go full screen, or tab into a full-screen window: it would take over the
+/// screen and leave the browser's own space black. Set before the window is shown.
+static void KeepOutOfFullScreen(NSWindow *ns) {
+    NSWindowCollectionBehavior behaviour = ns.collectionBehavior;
+    behaviour &= ~(NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenNone);
+    ns.collectionBehavior = behaviour | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    ns.tabbingMode = NSWindowTabbingModeDisallowed;
+}
+
 /// The size a page asked for in window.open(…, "width=…,height=…"), for the popup about to be made.
 static CefSize gNextPopupSize(0, 0);
 
@@ -130,6 +139,7 @@ static CefSize gNextPopupSize(0, 0);
 static void FloatOverPlinth(CefRefPtr<CefWindow> window, CefSize size) {
     id handle = (__bridge id)window->GetWindowHandle();
     NSWindow *ns = [handle isKindOfClass:NSWindow.class] ? handle : [(NSView *)handle window];
+    KeepOutOfFullScreen(ns);
     NSWindow *front = FrontPlinthWindow();
     int w = size.width > 200 ? std::min(size.width, 1000) : 520;
     int h = size.height > 200 ? std::min(size.height, 900) : 680;
@@ -150,6 +160,7 @@ static void FloatOverPlinth(CefRefPtr<CefWindow> window, CefSize size) {
 /// Centres a window over the Plinth window in front and makes it a child, so it floats above it and
 /// moves with it. Big windows (a whole Chromium tab window) are kept to a comfortable sheet size.
 static void FloatWindowOverPlinth(NSWindow *ns, NSSize size) {
+    KeepOutOfFullScreen(ns);
     NSWindow *front = FrontPlinthWindow();
     if (!front || front == ns) { [ns makeKeyAndOrderFront:nil]; return; }
     NSRect f = front.frame;
@@ -866,7 +877,17 @@ static bool IsWebAddress(NSString *url) {
 @property (readwrite) BOOL isLoading;
 @property (readwrite) BOOL canGoBack;
 @property (readwrite) BOOL canGoForward;
+/// A popup whose view Chromium makes itself (see -browser:takePopup:).
+- (instancetype)initPopupWithURL:(NSString *)url profile:(PCEFProfile *)profile NS_DESIGNATED_INITIALIZER;
+- (CefRefPtr<CefClient>)_makePopupClient:(int)popupID opener:(int)opener;
+- (BOOL)_isPopupOfClient:(CefRefPtr<CefClient>)client;
+- (BOOL)_isPopup:(int)popupID opener:(int)opener;
+- (void)_adoptPopupView:(CefRefPtr<CefBrowserView>)view;
 @end
+
+/// Popups a shell has taken whose views Chromium hasn't made yet. Holding them here keeps one alive until
+/// its browser exists, so one closed meanwhile can still be closed.
+static NSMutableArray<PCEFBrowser *> *gPendingPopups;
 
 namespace {
 
@@ -1116,7 +1137,7 @@ public:
     }
 
     // Life span
-    bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString &targetURL,
+    bool OnBeforePopup(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>, int popupID, const CefString &targetURL,
                        const CefString &, WindowOpenDisposition disposition, bool userGesture,
                        const CefPopupFeatures &features, CefWindowInfo &, CefRefPtr<CefClient> &client, CefBrowserSettings &,
                        CefRefPtr<CefDictionaryValue> &, bool *) override {
@@ -1126,8 +1147,25 @@ public:
                                     disposition:DispositionFrom(disposition)
                                     userGesture:userGesture];
         if (handled) return true;
+        id<PCEFBrowserDelegate> delegate = owner.delegate;
+        if ([delegate respondsToSelector:@selector(browser:takePopup:)]) {
+            PCEFBrowser *popup = [[PCEFBrowser alloc] initPopupWithURL:NSStringFromCef(targetURL) profile:owner.profile];
+            if ([delegate browser:owner takePopup:popup]) {
+                client = [popup _makePopupClient:popupID opener:browser->GetIdentifier()];
+                if (!gPendingPopups) gPendingPopups = [NSMutableArray array];
+                [gPendingPopups addObject:popup];
+                return false;
+            }
+        }
         client = new PopupClient();   // a popup keeps its own callbacks away from this page
         return false;
+    }
+    void OnBeforePopupAborted(CefRefPtr<CefBrowser> browser, int popupID) override {
+        for (PCEFBrowser *popup in [gPendingPopups copy]) {
+            if (![popup _isPopup:popupID opener:browser->GetIdentifier()]) continue;
+            [gPendingPopups removeObject:popup];
+            [popup.delegate browserDidClose:popup];
+        }
     }
     void OnBeforeDevToolsPopup(CefRefPtr<CefBrowser>, CefWindowInfo &, CefRefPtr<CefClient> &client, CefBrowserSettings &,
                                CefRefPtr<CefDictionaryValue> &, bool *) override {
@@ -1256,9 +1294,10 @@ private:
     IMPLEMENT_REFCOUNTING(BrowserViewDelegate);
 };
 
-/// The delegate for a scripted popup's browser view (sign-in windows and the like).
+/// The delegate for the browser view of a popup with a window of its own.
 class PopupViewDelegate : public CefBrowserViewDelegate {
 public:
+    bool OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowserView> popup, bool) override;
     cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
     ChromeToolbarType GetChromeToolbarType(CefRefPtr<CefBrowserView>) override { return CEF_CTT_NONE; }
     void OnThemeChanged(CefRefPtr<CefView> view) override { PaintCanvas(view); }
@@ -1280,12 +1319,18 @@ public:
         CefRefPtr<CefBrowser> browser = view_ ? view_->GetBrowser() : nullptr;
         return browser ? browser->GetHost()->TryCloseBrowser() : true;
     }
+    bool CanMaximize(CefRefPtr<CefWindow>) override { return false; }
     cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
 
 private:
     CefRefPtr<CefBrowserView> view_;
     IMPLEMENT_REFCOUNTING(PopupWindowDelegate);
 };
+
+bool PopupViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowserView> popup, bool) {
+    CefWindow::CreateTopLevelWindow(new PopupWindowDelegate(popup));
+    return true;
+}
 
 /// The borderless window that holds a page's docked Developer Tools. The shell places it as a child
 /// beside the page and draws the header with the close button above it.
@@ -1470,13 +1515,27 @@ private:
 };
 
 CefRefPtr<CefBrowserViewDelegate> BrowserViewDelegate::GetDelegateForPopupBrowserView(
-    CefRefPtr<CefBrowserView>, const CefBrowserSettings &, CefRefPtr<CefClient>, bool) {
+    CefRefPtr<CefBrowserView>, const CefBrowserSettings &, CefRefPtr<CefClient> client, bool) {
+    for (PCEFBrowser *popup in gPendingPopups) {
+        if ([popup _isPopupOfClient:client]) return new BrowserViewDelegate(popup, CEF_RUNTIME_STYLE_CHROME);
+    }
     return new PopupViewDelegate();
 }
 
 bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowserView> popup,
                                                     bool isDevTools) {
     PCEFBrowser *owner = owner_;
+    if (!isDevTools) {
+        CefRefPtr<CefBrowser> browser = popup->GetBrowser();
+        // Matched by client: the popup's view delegate hears of its browser only after this call.
+        CefRefPtr<CefClient> client = browser ? browser->GetHost()->GetClient() : nullptr;
+        for (PCEFBrowser *taken in [gPendingPopups copy]) {
+            if (![taken _isPopupOfClient:client]) continue;
+            [gPendingPopups removeObject:taken];
+            [taken _adoptPopupView:popup];
+            return true;
+        }
+    }
     if (isDevTools && [owner _docksInspector]) CefWindow::CreateTopLevelWindow(new InspectorWindowDelegate(owner, popup));
     else if (isDevTools) CefWindow::CreateTopLevelWindow(new DevToolsWindowDelegate(popup));
     else CefWindow::CreateTopLevelWindow(new PopupWindowDelegate(popup));
@@ -1509,6 +1568,10 @@ bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, C
     NSWindow *_inspectorHostWindow;
     BOOL _inspectorClosing;
     BOOL _inspectorReopens;
+    /// Made by window.open: it may close itself, and Chromium made its view.
+    BOOL _isPopup;
+    int _popupID;
+    int _openerID;
 }
 
 static int gNextEvaluationID = 1;
@@ -1534,8 +1597,35 @@ static int gNextDevToolsMessageID = 1000000;
     return self;
 }
 
+- (instancetype)initPopupWithURL:(NSString *)url profile:(PCEFProfile *)profile {
+    if ((self = [super init])) {
+        _kind = PCEFBrowserKindPage;
+        _isPopup = YES;
+        _profile = profile;
+        _address = [url copy];
+        _title = @"";
+    }
+    return self;
+}
+
+- (CefRefPtr<CefClient>)_makePopupClient:(int)popupID opener:(int)opener {
+    _popupID = popupID;
+    _openerID = opener;
+    _client = new BrowserClient(self);
+    return _client;
+}
+- (BOOL)_isPopupOfClient:(CefRefPtr<CefClient>)client { return _client && client.get() == _client.get(); }
+- (BOOL)_isPopup:(int)popupID opener:(int)opener { return !_browser && _popupID == popupID && _openerID == opener; }
+
+/// The popup's view gets a window like a page's, hidden until the shell attaches it.
+- (void)_adoptPopupView:(CefRefPtr<CefBrowserView>)view {
+    _browserView = view;
+    CefWindow::CreateTopLevelWindow(new HostWindowDelegate(self, view, CEF_RUNTIME_STYLE_CHROME));
+}
+
 - (void)_makeView {
-    if (_closed || _browserView) return;
+    // A popup's view is Chromium's to make.
+    if (_closed || _browserView || _isPopup) return;
     _client = new BrowserClient(self);
     CefBrowserSettings settings;
     // The renderer helper reads the password and media scripts from here (OnBrowserCreated's extra_info).
@@ -1580,12 +1670,12 @@ static int gNextDevToolsMessageID = 1000000;
 
 - (BOOL)_hostCanClose {
     // Only Plinth closes a page's window, and only through -close (which then closes the browser too).
-    // An extension's popup may also close itself.
+    // An extension's popup, and a page made by window.open, may also close itself.
     return _closed || _closingItself;
 }
 
 - (void)_closesItself {
-    if (_kind == PCEFBrowserKindExtension) _closingItself = YES;
+    if (_kind == PCEFBrowserKindExtension || _isPopup) _closingItself = YES;
 }
 
 - (void)_sized {
@@ -1746,6 +1836,7 @@ static int gNextDevToolsMessageID = 1000000;
         [self attachInspectorTo:nil frame:NSZeroRect];
         _inspector->Close();
     }
+    if (_isPopup) _closingItself = YES;
     if (_host) _host->Close();
     _browserView = nullptr;
     [self.delegate browserDidClose:self];

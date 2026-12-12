@@ -1,4 +1,5 @@
 import AppKit
+import PlinthCEF
 import PlinthModel
 
 /// Scripted steps for the welcome guide and peek (see DebugSteps.swift). Keys and clicks are made in this
@@ -104,13 +105,7 @@ extension DebugSteps {
                              _ app: ChromiumApp) async -> (page: PageID, point: NSPoint)? {
         guard let page = app.keyWindowID.flatMap({ app.store.window($0)?.selectedPageID }),
               let browser = app.pool.existing(page), let host = browser.hostWindow else { log("\(step): no page"); return nil }
-        let script = "(function(){var e=document.querySelector(\(jsString(selector))); if(!e) return null; var r=e.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];})()"
-        let raw = await withCheckedContinuation { (done: CheckedContinuation<Any?, Never>) in
-            browser.evaluateJavaScript(script) { done.resume(returning: $0) }
-        }
-        guard let xy = raw as? [NSNumber], xy.count == 2 else { log("\(step): \(selector) not found"); return nil }
-        let height = host.contentView?.bounds.height ?? host.frame.height
-        let point = NSPoint(x: CGFloat(xy[0].doubleValue), y: height - CGFloat(xy[1].doubleValue))
+        guard let point = await elementCentre(selector, in: browser, window: host) else { log("\(step): \(selector) not found"); return nil }
         host.makeKey()
         browser.focus()
         try? await Task.sleep(for: .milliseconds(200))
@@ -124,6 +119,17 @@ extension DebugSteps {
         }
         try? await Task.sleep(for: .milliseconds(500))
         return (page, point)
+    }
+
+    /// The centre of the first element matching `selector`, in its page window's coordinates.
+    static func elementCentre(_ selector: String, in browser: PCEFBrowser, window host: NSWindow) async -> NSPoint? {
+        let script = "(function(){var e=document.querySelector(\(jsString(selector))); if(!e) return null; var r=e.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];})()"
+        let raw = await withCheckedContinuation { (done: CheckedContinuation<Any?, Never>) in
+            browser.evaluateJavaScript(script) { done.resume(returning: $0) }
+        }
+        guard let xy = raw as? [NSNumber], xy.count == 2 else { return nil }
+        let height = host.contentView?.bounds.height ?? host.frame.height
+        return NSPoint(x: CGFloat(xy[0].doubleValue), y: height - CGFloat(xy[1].doubleValue))
     }
 
     /// A real ⇧-click on the first element matching `selector` in the selected page.
@@ -150,6 +156,8 @@ extension DebugSteps {
             if window === c.overlay { return "overlay" }
             if window === c.resumeCardWindow { return "card" }
             if window === c.peek?.window { return "peek" }
+            if window === c.popupCard?.window { return "popupCard" }
+            if window === c.popupCard?.popup?.browser.hostWindow { return "popupPage" }
             if window === c.peek?.browser?.hostWindow { return "peekPage" }
             if window.parent === c.window, window.identifier?.rawValue == "plinth.page" { return "page" }
         }

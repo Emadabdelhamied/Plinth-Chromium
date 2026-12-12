@@ -55,6 +55,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored lazy var toolbox = ToolboxController(app: self)
     /// Links for another app on the Mac, such as System Settings or Mail: asked about, then opened by macOS.
     @ObservationIgnored lazy var otherApps = OtherApps(app: self)
+    /// window.open popups shown as cards over their page (Popups/).
+    @ObservationIgnored lazy var popups = PopupCenter(app: self)
     @ObservationIgnored private(set) var extensions: ExtensionsController!
     @ObservationIgnored private(set) var downloads: DownloadsModel!
     @ObservationIgnored private(set) var storageDirectory: URL!
@@ -397,6 +399,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         isTerminating = true
         sleepTimer?.invalidate()
         for c in controllers.values { c.closePeek() }
+        popups.closeAll()
         for c in controllers.values { c.saveFrame() }
         saveHomeForNextLaunch()
         store.flush()
@@ -438,6 +441,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             else { return }
             self.store.openPage(url: url, in: window, select: !background, opener: opener)
         }
+        pool.callbacks.popupRequest = { [weak self] popup, opener in self?.popups.take(popup, from: opener) ?? false }
+        pool.callbacks.pageClosing = { [weak self] id in self?.popups.openerClosed(id) }
         pool.callbacks.peekRequest = { [weak self] url, opener in
             guard let self, let window = self.windowShowing(opener) ?? self.keyWindowID else { return }
             self.controllers[window]?.showPeek(url)
@@ -693,7 +698,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         if let inspected = keyInspected { inspected.closeInspector(); return }
         if let tools = keyDevToolsWindow { tools.performClose(nil); return }
         guard let id = keyWindowID, let controller = controllers[id] else { NSApp.keyWindow?.performClose(nil); return }
-        if controller.dismissPanel() || controller.closePeek() { return }
+        if controller.dismissPanel() || controller.closePeek() || controller.closePopup() { return }
         if let page = shownSelection(in: id), store.window(id)?.page(page) != nil {
             ActionRouter.closePage(page, in: id, store: store, pages: pool, panels: controller)
         } else if let page = shownSelection(in: id), let pin = store.pins(in: id).first(where: { $0.page.id == page }) {
@@ -730,16 +735,24 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         store.select(page, in: id)
         if isOnHome(id), store.window(id)?.selectedPageID == page { leaveHome(id) }
     }
+    /// The popup with the keyboard: page commands are for it, not the page behind.
+    private var keyPopup: PCEFBrowser? {
+        keyController.flatMap { $0.popupHasKeyboard ? $0.popupCard?.popup?.browser : nil }
+    }
+
     @objc func menuReload(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.browser?.reload(); return }
+        if let popup = keyPopup { popup.reload(); return }
         withSelectedPage { pool.reload($0) }
     }
     @objc func menuBack(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.browser?.goBack(); return }
+        if let popup = keyPopup { popup.goBack(); return }
         withSelectedPage { pool.goBack($0) }
     }
     @objc func menuForward(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.browser?.goForward(); return }
+        if let popup = keyPopup { popup.goForward(); return }
         withSelectedPage { pool.goForward($0) }
     }
     @objc func menuZoomIn(_ sender: Any?) { withSelectedPage { pool.zoom($0, by: 0.5) } }
@@ -773,6 +786,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @objc func menuDevTools(_ sender: Any?) {
         // In a split, the panel with the keyboard may not be the selected page's.
         if let inspected = keyInspected { inspected.closeInspector(); return }
+        if let popup = keyPopup { popup.openInspector(); return }
         withSelectedPage { id in
             guard let browser = pool.existing(id) else { return }
             if browser.inspectorWindow != nil { browser.closeInspector() }
@@ -787,7 +801,7 @@ extension ChromiumApp: NSMenuItemValidation {
         case #selector(menuUseDock(_:)): item.state = prefs.value.tabLayout == .dock ? .on : .off
         case #selector(menuUseSidebar(_:)): item.state = prefs.value.tabLayout == .sidebar ? .on : .off
         case #selector(menuToggleAI(_:)): item.state = ai.isEnabled ? .on : .off
-        case #selector(menuPromoteMini(_:)): return keyMiniWindow != nil || keyController?.isPeeking == true
+        case #selector(menuPromoteMini(_:)): return keyMiniWindow != nil || keyController?.isPeeking == true || keyController?.popupCard?.popup != nil
         case #selector(menuToggleSync(_:)): item.state = sync != nil ? .on : .off
         case #selector(menuNewSpace(_:)), #selector(menuEditSpace(_:)), #selector(menuDeleteSpace(_:)),
              #selector(menuNextSpace(_:)), #selector(menuPreviousSpace(_:)), #selector(menuSpaceNumbered(_:)),

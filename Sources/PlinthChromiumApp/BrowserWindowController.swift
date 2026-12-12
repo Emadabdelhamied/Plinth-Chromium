@@ -53,6 +53,8 @@ final class WindowChrome {
     var resumeCard: ResumeCard?
     /// The page inside the peek card, in view coordinates, once its window is showing (Peek/).
     var peekPage: CGRect?
+    /// The page inside a popup's card, likewise (Popups/).
+    var popupPage: CGRect?
     /// The gap between split panes (view coordinates), where the divider can be dragged.
     var splitDivider: CGRect?
     var draggingDivider = false
@@ -102,6 +104,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     var lastResumeCardSize: CGSize = .zero
     /// The link preview over the page, while one is showing (Peek/PeekWindowFeatures.swift).
     var peek: PeekController?
+    /// The card holding a popup of a page on screen (Popups/PopupWindowFeatures.swift), made on first use.
+    var popupCard: PopupCard?
     /// The answer being written for Ask.
     var askTask: Task<Void, Never>?
     /// The split's left share while the divider is being dragged; saved to the store when it's let go.
@@ -264,7 +268,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         if chrome.splitDivider != divider { chrome.splitDivider = divider }
 
         // Developer Tools can hold the keyboard: going out of sight with it, or taking it as they come back.
-        let toolsHadKeys = inspectorHasKeyboard(shown)
+        let toolsHadKeys = inspectorHasKeyboard(shown) || popupHasKeyboard
 
         // A video playing in a page that is going out of sight floats on in picture in picture, and
         // comes back when its page does (AutoPictureInPicture.swift). Asked before the page is hidden.
@@ -299,6 +303,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         dropResumeCardIfStale()
         syncResumeCardWindow()
         syncPeek()
+        syncPopup()
         app.loyalty?.cards.layout(in: self)
         app.flutter.layoutBar(in: self)
         keepOverlayOnTop()
@@ -408,7 +413,14 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     }
 
     func focusPage() {
-        guard chrome.panel == .none, let id = shown.first, let browser = app.pool.existing(id) else { return }
+        guard chrome.panel == .none else { return }
+        // A popup over the page has the keyboard before it.
+        if let popup = popupCard?.popup?.browser, popup.hostWindow != nil {
+            popup.hostWindow?.makeKey()
+            popup.focus()
+            return
+        }
+        guard let id = shown.first, let browser = app.pool.existing(id) else { return }
         browser.hostWindow?.makeKey()
         browser.focus()
     }
@@ -437,12 +449,12 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         return f
     }
 
-    /// Pages are children of the window too; the resume card, the level-up card and the peek card with its
-    /// page (when showing) and then the overlay stay above all of them, with the welcome guide on top while it is open. Child windows stack in the order they were
+    /// Pages are children of the window too; the resume card, the level-up card and the popup and peek cards with
+    /// their pages (when showing) and then the overlay stay above all of them, with the welcome guide on top while it is open. Child windows stack in the order they were
     /// added, so those are re-added last when they aren't.
     func keepOverlayOnTop() {
-        let floating: [NSWindow] = [resumeCardWindow, app.loyalty?.cards.window, app.flutter.barWindow(for: windowID), peek?.window,
-                                    peek?.browser?.hostWindow].compactMap { $0 }
+        let floating: [NSWindow] = [resumeCardWindow, app.loyalty?.cards.window, app.flutter.barWindow(for: windowID), popupCard?.window,
+                                    popupCard?.popup?.browser.hostWindow, peek?.window, peek?.browser?.hostWindow].compactMap { $0 }
             .filter { $0.parent === window } + [overlay] + [app.welcome?.window].compactMap { $0 }.filter { $0.parent === window }
         guard let children = window.childWindows,
               !zip(children.suffix(floating.count), floating).allSatisfy({ $0 === $1 }) || children.count < floating.count
@@ -646,6 +658,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     func windowWillClose(_ notification: Notification) {
         saveFrame()
         closePeek()
+        popupCard?.tearDown()
+        popupCard = nil
         for id in shown { app.pool.existing(id)?.attach(to: nil, frame: .zero, cornerRadius: 0) }
         resumeTask?.cancel()
         if let card = resumeCardWindow { window.removeChildWindow(card); card.orderOut(nil) }
