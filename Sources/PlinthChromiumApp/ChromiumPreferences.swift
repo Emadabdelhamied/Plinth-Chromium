@@ -27,6 +27,15 @@ enum ChromiumPreferences {
         return abs(level) < 1e-9 ? 0 : level
     }
 
+    /// Chromium reads the default zoom only at launch, so after a change Lintel moves pages itself: the
+    /// level a page at `current` should take, or nil to leave it. `past` holds the defaults of this run
+    /// before `new`; a page at any other level was zoomed by hand.
+    static func zoomToFollow(current: Double, chromiumDefault: Double, past: [Double], new: Double) -> Double? {
+        func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
+        guard !past.isEmpty, !same(current, new), (past + [chromiumDefault]).contains(where: { same($0, current) }) else { return nil }
+        return new
+    }
+
     /// Chromium's cookie_controls_mode: 1 blocks third-party cookies, 0 allows them.
     static func cookieControlsMode(blockThirdParty: Bool) -> Int { blockThirdParty ? 1 : 0 }
 

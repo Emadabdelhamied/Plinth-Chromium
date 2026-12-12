@@ -20,7 +20,7 @@ enum MainMenu {
         add(appMenu, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], target: NSApp)
         add(appMenu, "Show All", #selector(NSApplication.unhideAllApplications(_:)), "", target: NSApp)
         appMenu.addItem(.separator())
-        add(appMenu, "Quit Lintel", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
+        add(appMenu, "Quit Lintel", #selector(ChromiumApp.menuQuit(_:)), "q", target: app)
 
         let file = submenu(main, "File")
         add(file, "New Page", #selector(ChromiumApp.menuNewPage(_:)), "t", target: app)

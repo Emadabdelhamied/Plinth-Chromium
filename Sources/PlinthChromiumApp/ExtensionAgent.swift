@@ -3,7 +3,7 @@ import PlinthCEF
 import PlinthExtensions
 
 /// A hidden browser Plinth asks things of: Chromium's chrome://extensions (the list, turning extensions on
-/// and off), or a page of one extension (its toolbar button's state). Questions go over the page's own
+/// and off), its chrome://settings (clearing data), or a page of one extension (its toolbar button's state). Questions go over the page's own
 /// DevTools session, inside the process: no debugging port is ever opened.
 @MainActor
 final class ExtensionAgent: NSObject, PCEFBrowserDelegate {
@@ -19,6 +19,13 @@ final class ExtensionAgent: NSObject, PCEFBrowserDelegate {
     /// exists: it is closed as soon as it isn't needed.
     static func manager(profile: PCEFProfile) -> ExtensionAgent {
         ExtensionAgent(url: "chrome://extensions/", ready: ExtensionScripts.managerReady, profile: profile, kind: .page)
+    }
+
+    /// The profile's chrome://settings, for what only Chromium's own settings can do (clearing cookies and site data).
+    static func settings(profile: PCEFProfile) -> ExtensionAgent {
+        ExtensionAgent(url: "chrome://settings/clearBrowserData",
+                       ready: "location.protocol === 'chrome:' && document.readyState === 'complete'",
+                       profile: profile, kind: .page)
     }
 
     /// A page of the extension, which extensions don't count as a tab.

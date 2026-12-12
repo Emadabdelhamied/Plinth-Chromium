@@ -352,7 +352,7 @@ extension ChromiumApp {
             MiniPromotion.Candidate(id: $0.id, isPrivate: $0.isPrivate, isShowing: controller(for: $0.id) != nil)
         }
         let target = MiniPromotion.target(keyWindow: keyWindowID, windows: candidates) ?? store.createWindow()
-        if controller(for: target) == nil { showController(for: target) }
+        if controller(for: target) == nil { showController(for: target, opensNewPage: false) }
         return target
     }
 

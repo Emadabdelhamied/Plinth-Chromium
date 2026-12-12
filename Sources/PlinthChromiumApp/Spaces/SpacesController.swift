@@ -214,7 +214,7 @@ extension ChromiumApp {
         let window = keyWindowID.flatMap { store.isPrivate(window: $0) ? nil : $0 }
             ?? store.windows.first { !$0.isPrivate }?.id
             ?? store.createWindow()
-        showController(for: window)
+        showController(for: window, opensNewPage: false)
         switchSpace(space, in: window)
         // A new window's command bar would sit over the page.
         controller(for: window)?.dismissPanel()

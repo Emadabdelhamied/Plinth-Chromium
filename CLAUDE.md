@@ -86,5 +86,14 @@ Read `docs/architecture.md` (especially "Known gaps") before trying to fix somet
 - Commit subjects are a plain sentence about the user-visible change, often followed by a colon and the specifics. Example: "Build on Intel Macs: fetch CEF for this Mac's processor, link the helper with libobjc".
 - Releases (`Scripts/release.sh <version>`, notes in `release-notes/<version>.md`) need maintainer-only keys. Don't run it.
 
+## How work is split
+
+The main session (Opus) plans, decides, reviews and commits; the `implementer` agent (`.claude/agents/implementer.md`, Sonnet) builds.
+
+- The main session breaks each phase into tasks and writes each task's brief: files, closest example, design, contract (the APIs and values it relies on) and decisions already taken. It hands the task to `implementer`, reviews the diff, settles whatever the agent stopped on, checks the change in the bundled app, and commits following the git rules below.
+- Small fixes (a one-line change, a review note, a typo) are done directly in the main session.
+- Tasks that touch the same files run one after another, never at once.
+- Effort: high for planning hard phases and for anything the agent stops on; medium for reviews.
+
 # Git rules
 - Do not add Co-Authored-By, "Generated with Claude Code", or any Claude attribution to commit messages or PR descriptions.

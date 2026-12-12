@@ -41,7 +41,7 @@ struct AppearanceSettingsView: View {
             }
 
             SettingsCard(heading: "Pages") {
-                SettingsRow(title: "Default page zoom", caption: "Applies from the next time Lintel opens, to pages you haven't zoomed yourself. Actual Size (⌘0) uses it right away.") {
+                SettingsRow(title: "Default page zoom", caption: "Applies immediately to pages you haven't zoomed yourself.") {
                     HStack(spacing: 10) {
                         if zoomIndex != Self.zoomSteps.firstIndex(of: 1) {
                             Button("Reset") { settings.update { $0.defaultZoom = 1 } }.buttonStyle(.plain)

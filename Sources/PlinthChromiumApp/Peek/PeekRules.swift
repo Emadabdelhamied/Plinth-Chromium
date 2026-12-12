@@ -53,6 +53,11 @@ enum LinkOpening: Equatable, Sendable {
 
     static func decide(_ disposition: LinkDisposition, userGesture: Bool, url: URL?) -> LinkOpening {
         if belongsToOtherApp(url) { return .otherApp }
+        // A blank window the page fills in itself (a report export, say) has to be the very window
+        // `window.open` returns: cancelled, the page gets null and says popups are blocked.
+        if userGesture, url?.absoluteString == "about:blank", disposition == .foregroundTab || disposition == .newWindow {
+            return .popup
+        }
         switch disposition {
         case .popup:
             return .popup

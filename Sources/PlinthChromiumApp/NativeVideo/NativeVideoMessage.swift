@@ -35,6 +35,8 @@ struct NativeVideoFrame: Equatable {
     var radius: CGFloat
     var fill: Bool
     var hidden: Bool
+    /// The page itself is out of sight (minimised, covered), which only silent videos stop for.
+    var away: Bool
     var muted: Bool
     var loop: Bool
     var autoplay: Bool
@@ -59,6 +61,7 @@ struct NativeVideoFrame: Equatable {
         radius = CGFloat(max(0, min(number("radius") ?? 0, 64)))
         fill = flag("fill")
         hidden = flag("hidden")
+        away = flag("away")
         muted = flag("muted")
         loop = flag("loop")
         autoplay = flag("autoplay")
@@ -89,5 +92,32 @@ struct NativeVideoPlacement: Equatable {
         let player = full.offsetBy(dx: -visible.minX, dy: -visible.minY)
         let fraction = (visible.width * visible.height) / max(1, full.width * full.height)
         return NativeVideoPlacement(visible: visible, player: player, shownFraction: min(1, fraction))
+    }
+}
+
+extension NativeVideoFrame {
+    /// On screen or within half a screen of it: worth having a player ready. The page script uses the same rule.
+    var isNear: Bool {
+        rect.width >= 2 && rect.height >= 2 && rect.maxX > 0 && rect.minX < viewport.width
+            && rect.maxY > -viewport.height / 2 && rect.minY < viewport.height * 1.5
+    }
+}
+
+/// Every player holds a decoder and a buffer, so only a few off-screen ones are kept.
+enum NativeVideoBudget {
+    static let spare = 2
+
+    /// Of the players that are off screen and paused, the ones to let go: all but the most recently seen.
+    static func release<Key>(_ idle: [(key: Key, lastShown: Int)], keeping: Int = spare) -> [Key] {
+        idle.sorted { $0.lastShown > $1.lastShown }.dropFirst(keeping).map(\.key)
+    }
+}
+
+/// How much picture an adaptive (HLS) stream needs: without a limit macOS takes the largest the network allows.
+enum NativeVideoQuality {
+    /// The longest side to ask for, for a video whose longest side covers `pixels` screen pixels. Rounded up to
+    /// the usual sizes, so a stream's own variants fit under it.
+    static func maximumSide(forPixels pixels: CGFloat) -> CGFloat {
+        [640, 1280, 1920].first { pixels <= $0 * 1.1 } ?? 3840
     }
 }

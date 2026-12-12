@@ -145,21 +145,24 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   panel says when "Ask where to save" is on; shown in the dock's downloads button, the sidebar and the
   shared downloads tray); Chromium's download bubble is off. Risky file types are never opened
   automatically, but the shared downloads tray has no warning row for them yet.
-- **Default page zoom changes take effect on the next launch.** Chromium reads
-  `partition.default_zoom_level` only at startup; Actual Size (⌘0) uses the new default at once.
+- **Chromium reads the default page zoom (`partition.default_zoom_level`) only at startup.** After a
+  change, the pool sets the new level itself on open pages, and on later ones as they finish loading, so
+  they may jump once. A site you zoomed to exactly the old default follows too.
 - **Global Privacy Control's `navigator.globalPrivacyControl` follows the switch only in renderers
   started after a change** (the `Sec-GPC` header follows it at once). `profile.block_third_party_cookies`
   no longer exists in Chromium 158; `profile.cookie_controls_mode` is used instead.
 - **No H.264 or AAC in the engine.** CEF's published builds leave out the patent-licensed codecs, so
   `<video>`, Media Source and WebCodecs all refuse them. Plinth hands those videos to macOS: the media script
   (NativeVideo/NativeVideoScript.swift, run by the renderer helper in the main frame) reports each video that
-  fails with "format not supported", with its file and its place on screen, every frame while it moves. For a
+  fails with "format not supported", with its file and its place on screen, every frame while it moves (ten times a second once it holds still, and only when it comes near or goes far while
+  off screen). Where the page lists several files, the smallest that fills the video's box is played. For a
   video the page streams in itself (Media Source), the file comes from the page's API responses (X lists every
   variant, including inside the JSON string of ad and website cards), matched by media id or poster image, or
   else from the HLS playlist the site's player asked for, which macOS plays too. NativeVideoController draws it with AVFoundation in a borderless child window of
   the page's window, cut to the visible part with the page's rounded corners (the viewport, and any box around
   the video that hides what overflows it, like the strip X lays a post's videos out in), with macOS's floating controls;
-  it autoplays muted where the site does (X), pauses off screen and hands scrolling back to the page. A
+  it autoplays muted where the site does (X), pauses off screen and hands scrolling back to the page. Players are
+  made only for videos on screen or within half a screen of it, and only two paused off-screen ones are kept. A
   streamed video with no match and more than one unclaimed playlist still doesn't play. Compiling CEF with `proprietary_codecs` would make
   all of this unnecessary.
 - **Content blocking is uBlock Origin Lite**, not the Mac app's own blocker. `Scripts/fetch-ublock.sh` downloads
@@ -172,10 +175,13 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   Sound made only with Web Audio doesn't show the speaker. Muting is Chromium's own and covers all of it.
 - **Automatic picture in picture** asks over the page's DevTools session, which can claim a user gesture
   (AutoPictureInPicture.swift). Videos macOS plays for this build (NativeVideo/) don't float.
-- **Developer Tools open in a window of their own**, as Chrome's undocked DevTools do, beside the Lintel window
-  when the screen has room; they can't dock into the page. CEF would give them the page's own client, so the
+- **Developer Tools are docked beside their page, in a window of their own.** Chromium can't dock them into a
+  CEF page, so PlinthCEF puts them in a second frameless child window (`InspectorWindowDelegate`), and the shell
+  takes its room from the right of the page and draws the header and the edge that resizes it
+  (InspectorPanel.swift, `ContentGeometry.inspectorFrames`). CEF would give them the page's own client, so the
   page took DevTools' address for its own and closing DevTools dropped the page: PlinthCEF gives them their own
-  (`DevToolsClient`, `OnBeforeDevToolsPopup`). ⌘W closes them when they have the keyboard.
+  (`DevToolsClient`, `OnBeforeDevToolsPopup`). Those of a mini window or a peek still get a separate window.
+  A page with them open doesn't sleep.
 - Not ported yet from the Mac app: drag-and-drop between windows.
 - Shelf snapshots come from Chromium's DevTools screenshot (`Page.captureScreenshot`), which can't
   picture a hidden page, so the page on screen is pictured shortly after it's shown or finishes loading
@@ -202,3 +208,9 @@ iCloud sync is `PlinthSync` on the Mac app's container, gated by `SyncGate`: see
   of the browser window, above its overlay.
 - The resume card floats in a small child window of its own, above the pages and below the overlay, so its
   × button gets clicks while the rest of the page still does.
+- Chromium's own "Delete browsing data" (the remover behind chrome://settings) can stop the whole browser on a
+  check inside Chromium when driven from a hidden page, so "Clear browsing data" doesn't use it. Cookies and the
+  HTTP cache go through CEF at once; history, site data and the cache folders go at the next launch
+  (`ChromiumCleanup`), before Chromium opens them. Site data and cache are cleared whole, whatever the range.
+- Chromium only writes preferences some seconds after a change, and quitting here skips `CefShutdown`, so Site
+  Settings keeps its own record (`site-settings.json`) and applies it to every profile at each launch.

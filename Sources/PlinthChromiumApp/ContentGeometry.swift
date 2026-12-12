@@ -107,4 +107,50 @@ public struct ContentGeometry: Equatable, Sendable {
     }
 
     public var cornerRadius: CGFloat { chromeHidden ? 0 : Self.cornerRadius }
+
+    // MARK: Developer Tools panel
+
+    /// The thin strip above the docked Developer Tools, with their close button.
+    public static let inspectorHeaderHeight: CGFloat = 30
+    public static let inspectorMinWidth: CGFloat = 320
+    public static let inspectedPageMinWidth: CGFloat = 320
+    /// The panel's share of the page area until the person drags it.
+    public static let inspectorShare: CGFloat = 0.4
+
+    /// A page's room with Developer Tools docked on its right: the page, the gap that resizes, and the panel
+    /// (a header the shell draws over the tools' own window).
+    public struct InspectorFrames: Equatable, Sendable {
+        public var room: CGRect
+        public var page: CGRect
+        public var divider: CGRect
+        public var header: CGRect
+        public var tools: CGRect
+        public var panel: CGRect { header.union(tools) }
+    }
+
+    /// `room` is the page's (a split pane, say); `areaWidth` the whole page area, which the default share is of;
+    /// `width` the remembered width.
+    public static func inspectorFrames(in room: CGRect, areaWidth: CGFloat, width: CGFloat?) -> InspectorFrames {
+        let gap = min(margin, room.width)
+        let panelWidth = inspectorWidth(clamping: width ?? (areaWidth * inspectorShare).rounded(), in: room)
+        let page = CGRect(x: room.minX, y: room.minY, width: max(0, room.width - gap - panelWidth), height: room.height)
+        let divider = CGRect(x: page.maxX, y: room.minY, width: gap, height: room.height)
+        let headerHeight = min(inspectorHeaderHeight, room.height)
+        let header = CGRect(x: divider.maxX, y: room.maxY - headerHeight, width: panelWidth, height: headerHeight)
+        let tools = CGRect(x: divider.maxX, y: room.minY, width: panelWidth, height: room.height - headerHeight)
+        return InspectorFrames(room: room, page: page, divider: divider, header: header, tools: tools)
+    }
+
+    /// The panel's width when the middle of the gap beside it is dragged to `x`.
+    public static func inspectorWidth(forEdgeAt x: CGFloat, in room: CGRect) -> CGFloat {
+        inspectorWidth(clamping: (room.maxX - x - margin / 2).rounded(), in: room)
+    }
+
+    /// Both keep their minimum; a room too narrow for that is shared equally.
+    private static func inspectorWidth(clamping wanted: CGFloat, in room: CGRect) -> CGFloat {
+        let available = max(0, room.width - margin)
+        let most = available - inspectedPageMinWidth
+        guard most >= inspectorMinWidth else { return (available / 2).rounded() }
+        return min(max(wanted, inspectorMinWidth), most)
+    }
 }

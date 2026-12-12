@@ -29,6 +29,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored private(set) var store: BrowserStore!
     /// Bookmarks and their folders (see Bookmarks.swift).
     @ObservationIgnored private(set) var bookmarks: BookmarkStore!
+    /// Permissions and per-site switches, for every profile (SiteSettings.swift).
+    @ObservationIgnored private(set) var siteSettings: SiteSettingsStore!
     /// Plinth's own password manager (see Passwords/PasswordsController.swift).
     @ObservationIgnored var passwords: PasswordsController!
     /// iCloud sync, while it is on (see Sync.swift).
@@ -110,6 +112,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @ObservationIgnored private var didFinishLaunching = false
     /// Quit has begun: every page's browser is closing, and none may be made again.
     @ObservationIgnored private(set) var isTerminating = false
+    @ObservationIgnored let quitConfirmation = QuitConfirmation()
 
     // MARK: Entry point
 
@@ -140,6 +143,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         let cefRoot = support.appendingPathComponent("Chromium", isDirectory: true).path
         // Plinth keeps its own session (state.json). Chromium's would reopen its windows behind Plinth's.
         ProfileRegistry.clearSessions(root: URL(fileURLWithPath: cefRoot, isDirectory: true))
+        // What "Clear browsing data" left for now, while nothing has the files open.
+        ChromiumCleanup.finishPending(storage: support, root: URL(fileURLWithPath: cefRoot, isDirectory: true))
         // Test profiles (PLINTH_STORAGE) skip the Keychain prompt for Chromium's cookie key.
         guard PCEFRuntime.start(withCachePath: cefRoot, mockKeychain: env["PLINTH_STORAGE"] != nil) else {
             let alert = NSAlert()
@@ -199,9 +204,15 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         bookmarks = BookmarkStore(storageDirectory: storageDirectory)
         pool = PagePool(siteKey: { [identity] in identity.key(for: $0) })
         profileRegistry = ProfileRegistry(root: storageDirectory.appendingPathComponent("Chromium", isDirectory: true))
+        siteSettings = SiteSettingsStore(directory: storageDirectory)
+        siteSettings.profiles = { [weak self] in
+            guard let self else { return [] }
+            return [PCEFProfile.shared] + self.store.profiles.map { self.profileRegistry.profile($0.id) }
+        }
         profileRegistry.configure = { [weak self] profile in
             guard let self else { return }
             ChromiumPreferences.apply(self.settings.value, to: profile)
+            self.siteSettings.apply(to: profile)
         }
         pool.favicons.cacheDirectory = storageDirectory.appendingPathComponent("Favicons", isDirectory: true)
         snapshots = PageSnapshots(directory: storageDirectory.appendingPathComponent("Snapshots", isDirectory: true))
@@ -224,18 +235,18 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         }
         downloads.opensSafeFiles = { [weak self] in self?.settings.value.openSafeFilesAfterDownload ?? false }
         applyChromiumSettings(settings.value, previous: nil)
+        siteSettings.apply(to: PCEFProfile.shared)
         setUpSpaces()
+        siteSettings.finishRemovals()
         connect()
         setUpPasswords()
         setUpLoyalty()
         setUpAI()
         settings.observe { [weak self] old, new in self?.settingsDidChange(from: old, to: new) }
-        applyQuitWarning(prefs.value.warnBeforeQuitting)
         schedulePageSleep()
         prefs.observe { [weak self] old, new in
             guard let self else { return }
             self.store.groupSuggestionsEnabled = new.suggestGroups
-            if old.warnBeforeQuitting != new.warnBeforeQuitting { self.applyQuitWarning(new.warnBeforeQuitting) }
             if old.sleepAfterMinutes != new.sleepAfterMinutes { self.schedulePageSleep() }
             guard old.tabLayout != new.tabLayout || old.sidebarCollapsed != new.sidebarCollapsed
                     || old.suggestGroups != new.suggestGroups || old.addressOnTop != new.addressOnTop else { return }
@@ -316,7 +327,8 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
                 profile.whenReady { ChromiumPreferences.apply(new, to: profile) }
             }
         }
-        pool.defaultZoomLevel = ChromiumPreferences.zoomLevel(forFactor: new.defaultZoom)
+        let zoom = ChromiumPreferences.zoomLevel(forFactor: new.defaultZoom)
+        if old == nil { pool.defaultZoomLevel = zoom } else { pool.changeDefaultZoom(to: zoom) }
         PCEFRuntime.globalPrivacyControl = new.globalPrivacyControl
         PCEFRuntime.saveLocationChooser = new.askWhereToSave ? { suggested, decide in
             MainActor.assumeIsolated { DownloadsModel.chooseSaveLocation(suggested: suggested, decide: decide) }
@@ -353,11 +365,6 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             self?.passwords.pageClosed(page)
             self?.pool.discard(page, reopeningAt: home)
         }
-    }
-
-    /// Chromium's "Hold ⌘Q to quit" follows the setting (a browser-wide preference, not a profile's).
-    func applyQuitWarning(_ on: Bool) {
-        PCEFRuntime.setGlobalPreference("browser.confirm_to_quit", value: NSNumber(value: on))
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -416,6 +423,7 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             if let profile = self.privateProfiles[window] { return profile }
             let profile = PCEFProfile.makePrivate()
             ChromiumPreferences.apply(self.settings.value, to: profile)
+            self.siteSettings.apply(to: profile)
             self.privateProfiles[window] = profile
             return profile
         }
@@ -462,6 +470,9 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
             self.controllers[window]?.setChromeHidden(fullscreen)
         }
         pool.callbacks.didClose = { [weak self] id in self?.store.closePage(id) }
+        pool.callbacks.inspectorChanged = { [weak self] id in
+            for c in self?.controllers.values ?? [:].values { c.inspectorChanged(id) }
+        }
         pool.callbacks.hostReady = { [weak self] id in
             for c in self?.controllers.values ?? [:].values { c.hostReady(id) }
             self?.applyMute(to: id)
@@ -560,13 +571,14 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         extensions.markFrontPage()
     }
 
-    func showController(for id: WindowID) {
+    /// `opensNewPage` false for a window that is about to be given something to show.
+    func showController(for id: WindowID, opensNewPage: Bool = true) {
         if let existing = controllers[id] { existing.window.makeKeyAndOrderFront(nil); return }
         let controller = BrowserWindowController(app: self, windowID: id)
         controllers[id] = controller
         controller.window.makeKeyAndOrderFront(nil)
         // A new window opens ready to type; at launch, a window with no page just shows Home.
-        if didFinishLaunching, shownSelection(in: id) == nil { controller.openCommandBar(newPage: true) }
+        if opensNewPage, didFinishLaunching, shownSelection(in: id) == nil { controller.openCommandBar(newPage: true) }
     }
 
     func newWindow(isPrivate: Bool = false) {
@@ -651,6 +663,13 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
         body(site.id)
     }
 
+    @objc func menuQuit(_ sender: Any?) {
+        guard !isTerminating, let event = NSApp.currentEvent,
+              QuitHold.waits(setting: prefs.value.warnBeforeQuitting, isKeyDown: event.type == .keyDown,
+                             commandHeld: event.modifierFlags.contains(.command))
+        else { NSApp.terminate(nil); return }
+        quitConfirmation.keyPressed(event) { NSApp.terminate(nil) }
+    }
     @objc func menuSettings(_ sender: Any?) { showSettings() }
     @objc func menuNewWindow(_ sender: Any?) { newWindow() }
     @objc func menuNewPrivateWindow(_ sender: Any?) { newWindow(isPrivate: true) }
@@ -659,13 +678,19 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @objc func menuShelf(_ sender: Any?) { keyController?.toggleShelf() }
     @objc func menuFind(_ sender: Any?) { keyController?.openFind() }
     @objc func menuAsk(_ sender: Any?) { if keyMiniWindow == nil { keyController?.openAsk() } }
-    /// A page's Developer Tools window, when it has the keyboard: ⌘W closes it, not a page behind it.
+    /// The browser whose docked Developer Tools have the keyboard: ⌘W and ⌥⌘I close those.
+    private var keyInspected: PCEFBrowser? {
+        NSApp.keyWindow.flatMap(pool.pageInspected(by:)).flatMap(pool.existing)
+    }
+
+    /// A Developer Tools window of its own, when it has the keyboard: ⌘W closes it, not a page behind it.
     private var keyDevToolsWindow: NSWindow? {
         NSApp.keyWindow.flatMap { $0.identifier?.rawValue == "plinth.devtools" ? $0 : nil }
     }
 
     @objc func menuClosePage(_ sender: Any?) {
         if let mini = keyMiniWindow { mini.window.performClose(nil); return }
+        if let inspected = keyInspected { inspected.closeInspector(); return }
         if let tools = keyDevToolsWindow { tools.performClose(nil); return }
         guard let id = keyWindowID, let controller = controllers[id] else { NSApp.keyWindow?.performClose(nil); return }
         if controller.dismissPanel() || controller.closePeek() { return }
@@ -744,7 +769,16 @@ public final class ChromiumApp: NSObject, NSApplicationDelegate {
     @objc func menuGetExtensions(_ sender: Any?) { openInNewPage(URL(string: "https://chromewebstore.google.com/category/extensions")!) }
     @objc func menuDownloads(_ sender: Any?) { keyController?.toggleDownloads() }
     @objc func menuHistory(_ sender: Any?) { keyController?.toggleHistory() }
-    @objc func menuDevTools(_ sender: Any?) { withSelectedPage { pool.existing($0)?.executeChromeCommand("IDC_DEV_TOOLS") } }
+    /// Opens the selected page's Developer Tools, or closes them.
+    @objc func menuDevTools(_ sender: Any?) {
+        // In a split, the panel with the keyboard may not be the selected page's.
+        if let inspected = keyInspected { inspected.closeInspector(); return }
+        withSelectedPage { id in
+            guard let browser = pool.existing(id) else { return }
+            if browser.inspectorWindow != nil { browser.closeInspector() }
+            else { browser.openInspector() }
+        }
+    }
 }
 
 extension ChromiumApp: NSMenuItemValidation {

@@ -3,12 +3,12 @@ import AppKit
 import PlinthSettings
 
 /// The Mac app's protection switches (set as Chromium preferences, see ChromiumPreferences.swift),
-/// with links to Chromium's own controls for the rest. Plinth's own history (⌘Y, and what iCloud
-/// sync shares) is cleared here, as on the Mac.
+/// with a link to Chromium's own controls for the rest. Browsing data is cleared here (BrowsingData.swift).
 struct PrivacySettingsView: View {
     let app: ChromiumApp
     @Environment(\.settingsTheme) private var t
-    @State private var range = ClearRange.lastHour
+    @State private var data = BrowsingData()
+    @State private var clearing = false
     @State private var result: String?
     private var settings: SettingsStore { app.settings }
 
@@ -31,13 +31,22 @@ struct PrivacySettingsView: View {
                 SettingsToggleRow(title: "Search suggestions", caption: "Shows suggestions from your search engine as you type in the address bar. This sends what you type to that engine.", isOn: settings.binding(\.searchSuggestionsEnabled))
             }
 
-            SettingsCard(heading: "History") {
-                SettingsRow(title: "Time range", caption: "Pages Lintel remembers for History (⌘Y) and search. With iCloud sync on, they are cleared on your other devices too.") {
-                    SettingsMenuPicker(label: "Time range", options: ClearRange.allCases.map { ($0, $0.displayName) }, selection: $range)
-                }
+            SettingsCard(heading: "Clear browsing data") {
+                SettingsToggleRow(title: "History", caption: "The pages Lintel remembers for History (⌘Y) and search, cleared now (with iCloud sync on, on your other devices too). Chromium's own list of visits, which colours links and which some extensions can read, is cleared when Lintel next starts.", isOn: $data.history)
                 SettingsDivider()
+                SettingsRow(title: "History from", caption: "Cookies, site data and the cache are always cleared completely.") {
+                    SettingsMenuPicker(label: "History from", options: BrowsingData.Range.allCases.map { ($0, $0.displayName) },
+                                       selection: $data.range)
+                }
+                .disabled(!data.history)
+                SettingsDivider()
+                SettingsToggleRow(title: "Cookies and site data", caption: "Cookies go now, signing you out of most sites. What sites stored on this Mac goes when Lintel next starts.", isOn: $data.cookies)
+                SettingsDivider()
+                SettingsToggleRow(title: "Cached images and files", caption: "Pages may load more slowly the next time.", isOn: $data.cache)
+                SettingsDivider()
+                SettingsNote(text: "Every space. Bookmarks, passwords, open pages, the shelf, Recently Closed, downloads and extensions' settings stay, though an extension that stores data the way sites do may lose it.")
                 HStack(spacing: 12) {
-                    SettingsButton(title: "Clear History…", style: .destructive) { confirmClear() }
+                    SettingsButton(title: "Clear Data…", style: .destructive) { confirmClear() }.disabled(data.isEmpty || clearing)
                     if let result {
                         Text(result).font(.system(size: 11.5)).foregroundStyle(t.p.secondary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -47,31 +56,37 @@ struct PrivacySettingsView: View {
             }
 
             SettingsCard(heading: "Chromium") {
-                SettingsRow(title: "Privacy and security", caption: "Site permissions, safe browsing and the finer cookie controls are in Chromium's own settings.") {
+                SettingsRow(title: "Privacy and security", caption: "Safe browsing and the finer cookie controls are in Chromium's own settings.") {
                     SettingsButton(title: "Open…") { app.openFromSettings(URL(string: "chrome://settings/privacy")!) }
-                }
-                SettingsDivider()
-                SettingsRow(title: "Clear browsing data", caption: "Chromium's own history, cookies and cached files, for a time range you choose.") {
-                    SettingsButton(title: "Clear…") { app.openFromSettings(URL(string: "chrome://settings/clearBrowserData")!) }
                 }
             }
         }
     }
 
     private func confirmClear() {
+        let history = data.range == .allTime ? "all history" : "history from the " + data.range.displayName.lowercased()
+        let what = [(data.history, history), (data.cookies, "all cookies and site data"), (data.cache, "all cached files")]
+            .filter(\.0).map(\.1).formatted(.list(type: .and))
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Clear history?"
-        alert.informativeText = "This removes the pages you visited \(range == .allTime ? "of all time" : range.displayName.lowercased()) from Lintel's history\(app.sync != nil ? ", here and on your other devices" : ""). This can't be undone."
-        let clear = alert.addButton(withTitle: "Clear History")
+        alert.messageText = "Clear browsing data?"
+        alert.informativeText = "This removes \(what), in every space. This can't be undone."
+        let clear = alert.addButton(withTitle: "Clear Data")
         clear.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard let window = app.settingsWindow ?? NSApp.keyWindow else { return }
-        let range = range
+        let data = data
         alert.beginSheetModal(for: window) { response in
             guard response == .alertFirstButtonReturn else { return }
-            let removed = app.clearHistory(since: range.since())
-            result = "Cleared \(removed) history \(removed == 1 ? "entry" : "entries")" + (range == .allTime ? "." : " (\(range.displayName.lowercased())).")
+            clearing = true
+            result = "Clearing…"
+            Task { @MainActor in
+                let report = await app.clearBrowsingData(data)
+                clearing = false
+                let later = data.history || data.cookies ? " The rest goes when Lintel next starts." : ""
+                result = report.failed == 0 ? "Cleared." + later
+                    : "Chromium didn't finish for \(report.failed) of \(report.profiles) profiles. Try again."
+            }
         }
     }
 }

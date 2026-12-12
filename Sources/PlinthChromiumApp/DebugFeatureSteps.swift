@@ -122,7 +122,8 @@ extension DebugSteps {
             }
             log("zoom: level=\(browser.zoomLevel) default=\(browser.defaultZoomLevel) settings=\(app.pool.defaultZoomLevel)")
         case "setting":
-            // setting gpc|https|cookies|ask|open on|off, or setting zoom <factor>.
+            // setting gpc|https|cookies|ask|open on|off, setting zoom <factor>, setting newpage search|homepage|blank
+            // or setting homepage <address>.
             let on = arg.hasSuffix(" on")
             switch arg.split(separator: " ").first {
             case "gpc": app.settings.update { $0.globalPrivacyControl = on }
@@ -131,6 +132,9 @@ extension DebugSteps {
             case "ask": app.settings.update { $0.askWhereToSave = on }
             case "open": app.settings.update { $0.openSafeFilesAfterDownload = on }
             case "zoom": app.settings.update { $0.defaultZoom = Double(arg.split(separator: " ").last ?? "") ?? 1 }
+            case "newpage":
+                app.settings.update { $0.newPage = arg.hasSuffix(" homepage") ? .homepage : arg.hasSuffix(" blank") ? .blank : .commandBar }
+            case "homepage": app.settings.update { $0.homepage = arg.split(separator: " ").dropFirst().joined(separator: " ") }
             default: log("setting: unknown \(arg)")
             }
         case "sync":

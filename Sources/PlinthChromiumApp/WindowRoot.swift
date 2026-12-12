@@ -94,6 +94,9 @@ struct WindowRoot: View {
                         .frame(width: d.width, height: d.height)
                         .offset(x: flip(d).minX, y: flip(d).minY)
                 }
+                ForEach(Array(chrome.inspectors), id: \.key) { page, frames in
+                    InspectorPanel(controller: controller, page: page, frames: frames, radius: radius, palette: palette, flip: flip)
+                }
                 if !chrome.chromeHidden {
                     if holes.isEmpty && pending.isEmpty {
                         HomeView(app: app, controller: controller, frame: flip(g.pageFrame(in: size)), radius: radius, palette: palette)
@@ -472,7 +475,8 @@ struct OverlayRoot: View {
                 // Rounds the pages' corners by covering them with the surface colour.
                 if !chrome.chromeHidden {
                     let framed = app.devices.stages[controller.windowID] ?? [:]
-                    CornerCaps(frames: chrome.attached.filter { framed[$0.key] == nil }.values.map { r in
+                    let pages = chrome.attached.filter { framed[$0.key] == nil }.map(\.value)
+                    CornerCaps(frames: (pages + chrome.inspectors.values.map(\.panel)).map { r in
                         CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)
                     }, radius: g.cornerRadius, colour: ShellPalette(scheme, isPrivate: controller.isPrivate).surface,
                        tint: app.spaceTint(in: controller.windowID, scheme))

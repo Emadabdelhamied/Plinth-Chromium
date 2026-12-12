@@ -23,7 +23,7 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var addressOnTop = false
     /// Closing the last browser window quits, keeping its pages for next time as ⌘Q does.
     public var quitWhenLastWindowCloses = true
-    /// Chromium's "Hold ⌘Q to quit" (browser.confirm_to_quit). Off: ⌘Q quits at once.
+    /// "Hold ⌘Q to quit" (QuitConfirmation.swift). Off: ⌘Q quits at once.
     public var warnBeforeQuitting = false
     /// Pages out of sight this many minutes are unloaded until they are shown again (PageSleep). 0: never.
     public var sleepAfterMinutes = 30
@@ -35,6 +35,8 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var autoPictureInPicture = true
     /// The built-in ad and tracker blocker (BuiltInBlocker.swift).
     public var blockAds = true
+    /// The docked Developer Tools panel's width in points, once dragged (nil: a share of the page area).
+    public var inspectorWidth: Double?
 
     public init() {}
 
@@ -56,6 +58,7 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         mutedSites = (try? c.decode(Set<String>.self, forKey: .mutedSites)) ?? []
         autoPictureInPicture = (try? c.decode(Bool.self, forKey: .autoPictureInPicture)) ?? true
         blockAds = (try? c.decode(Bool.self, forKey: .blockAds)) ?? true
+        inspectorWidth = try? c.decode(Double.self, forKey: .inspectorWidth)
     }
 }
 

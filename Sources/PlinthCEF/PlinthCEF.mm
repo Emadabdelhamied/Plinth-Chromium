@@ -585,6 +585,32 @@ private:
 
 namespace {
 
+/// Passes on a request context call's completion.
+class Completion : public CefCompletionCallback {
+public:
+    explicit Completion(void (^block)(void)) : block_([block copy]) {}
+    void OnComplete() override { dispatch_async(dispatch_get_main_queue(), block_); }
+
+private:
+    void (^block_)(void);
+    IMPLEMENT_REFCOUNTING(Completion);
+};
+
+/// Writes the deletion to disk at once, then passes it on.
+class CookiesDeleted : public CefDeleteCookiesCallback {
+public:
+    CookiesDeleted(CefRefPtr<CefCookieManager> manager, void (^block)(void)) : manager_(manager), block_([block copy]) {}
+    void OnComplete(int num_deleted) override {
+        manager_->FlushStore(nullptr);
+        dispatch_async(dispatch_get_main_queue(), block_);
+    }
+
+private:
+    CefRefPtr<CefCookieManager> manager_;
+    void (^block_)(void);
+    IMPLEMENT_REFCOUNTING(CookiesDeleted);
+};
+
 /// Tells a persistent profile when Chromium has made it. The profile lives as long as the app.
 class ProfileHandler : public CefRequestContextHandler {
 public:
@@ -669,6 +695,37 @@ private:
     }
 }
 
+/// A completion that runs once: with what Chromium said, or with NO after half a minute.
+static void (^OnceWithin30Seconds(void (^completion)(BOOL)))(BOOL) {
+    __block void (^done)(BOOL) = [completion copy];
+    void (^once)(BOOL) = ^(BOOL answered) {
+        if (!done) return;
+        void (^call)(BOOL) = done;
+        done = nil;
+        call(answered);
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ once(NO); });
+    return once;
+}
+
+- (void)clearHTTPCache:(void (^)(BOOL))completion {
+    void (^once)(BOOL) = OnceWithin30Seconds(completion);
+    if (!_ready || !_context) {
+        dispatch_async(dispatch_get_main_queue(), ^{ once(NO); });
+        return;
+    }
+    _context->ClearHttpCache(new Completion(^{ once(YES); }));
+}
+
+- (void)deleteAllCookies:(void (^)(BOOL))completion {
+    void (^once)(BOOL) = OnceWithin30Seconds(completion);
+    CefRefPtr<CefCookieManager> manager = _ready && _context ? _context->GetCookieManager(nullptr) : nullptr;
+    // An empty address and name mean every cookie.
+    if (!manager || !manager->DeleteCookies(CefString(), CefString(), new CookiesDeleted(manager, ^{ once(YES); }))) {
+        dispatch_async(dispatch_get_main_queue(), ^{ once(NO); });
+    }
+}
+
 - (BOOL)setPreference:(NSString *)name value:(id)object {
     CefRefPtr<CefValue> value = CefValueFromNSObject(object);
     CefString cefName = CefFromNSString(name), error;
@@ -676,6 +733,88 @@ private:
     PLog([NSString stringWithFormat:@"pref %@ = %@ (%@): %@%@", name, object, self.isPrivate ? @"private" : @"shared",
                                     ok ? @"set" : @"refused", error.empty() ? @"" : [@" " stringByAppendingString:NSStringFromCef(error)]]);
     return ok;
+}
+
+// Chromium stops the whole browser (CHECK) on a content setting it doesn't accept, so nothing gets to
+// it but a known type, a web address, and a value that type allows. Anything else is ignored here.
+static bool ContentType(PCEFSiteSetting setting, cef_content_setting_types_t *type) {
+    switch (setting) {
+    case PCEFSiteSettingCamera: *type = CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_CAMERA; return true;
+    case PCEFSiteSettingMicrophone: *type = CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_MIC; return true;
+    case PCEFSiteSettingLocation: *type = CEF_CONTENT_SETTING_TYPE_GEOLOCATION; return true;
+    case PCEFSiteSettingNotifications: *type = CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS; return true;
+    case PCEFSiteSettingPopups: *type = CEF_CONTENT_SETTING_TYPE_POPUPS; return true;
+    case PCEFSiteSettingAutomaticDownloads: *type = CEF_CONTENT_SETTING_TYPE_AUTOMATIC_DOWNLOADS; return true;
+    case PCEFSiteSettingJavaScript: *type = CEF_CONTENT_SETTING_TYPE_JAVASCRIPT; return true;
+    case PCEFSiteSettingSound: *type = CEF_CONTENT_SETTING_TYPE_SOUND; return true;
+    }
+    return false;
+}
+
+static bool IsAllowedDefault(PCEFSiteSetting setting, PCEFSettingValue value) {
+    switch (setting) {
+    case PCEFSiteSettingCamera:
+    case PCEFSiteSettingMicrophone:
+    case PCEFSiteSettingLocation:
+    case PCEFSiteSettingNotifications:
+        return value == PCEFSettingValueAsk || value == PCEFSettingValueBlock;
+    case PCEFSiteSettingPopups:
+    case PCEFSiteSettingJavaScript:
+    case PCEFSiteSettingSound:
+        return value == PCEFSettingValueAllow || value == PCEFSettingValueBlock;
+    case PCEFSiteSettingAutomaticDownloads:
+        return value == PCEFSettingValueAsk || value == PCEFSettingValueAllow || value == PCEFSettingValueBlock;
+    }
+    return false;
+}
+
+static bool IsWebAddress(NSString *url) {
+    CefURLParts parts;
+    if (!CefParseURL(CefFromNSString(url), parts)) return false;
+    NSString *scheme = NSStringFromCef(CefString(&parts.scheme));
+    NSString *host = NSStringFromCef(CefString(&parts.host));
+    return ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) && host.length > 0 &&
+           ![host containsString:@"*"];
+}
+
+- (PCEFSettingValue)contentSetting:(PCEFSiteSetting)setting url:(NSString *)url {
+    cef_content_setting_types_t type;
+    if (!_ready || !_context || !ContentType(setting, &type) || (url && !IsWebAddress(url))) return PCEFSettingValueDefault;
+    CefString address = url ? CefFromNSString(url) : CefString();
+    switch (_context->GetContentSetting(address, address, type)) {
+    case CEF_CONTENT_SETTING_VALUE_ALLOW: return PCEFSettingValueAllow;
+    case CEF_CONTENT_SETTING_VALUE_BLOCK: return PCEFSettingValueBlock;
+    case CEF_CONTENT_SETTING_VALUE_ASK: return PCEFSettingValueAsk;
+    default: return PCEFSettingValueDefault;
+    }
+}
+
+- (void)setContentSetting:(PCEFSettingValue)value setting:(PCEFSiteSetting)setting url:(NSString *)url {
+    cef_content_setting_types_t type;
+    if (!_ready || !_context || !ContentType(setting, &type)) return;
+    if (url) {
+        // A site's own answer is Allow or Block, or Default to take it away. "Ask" is not one for every type.
+        if (!IsWebAddress(url) ||
+            (value != PCEFSettingValueDefault && value != PCEFSettingValueAllow && value != PCEFSettingValueBlock)) return;
+    } else if (self.isPrivate || !IsAllowedDefault(setting, value)) {
+        // Chromium has no defaults for an off-the-record profile.
+        return;
+    }
+    CefString address = url ? CefFromNSString(url) : CefString();
+    cef_content_setting_values_t wanted = CEF_CONTENT_SETTING_VALUE_DEFAULT;
+    if (value == PCEFSettingValueAllow) wanted = CEF_CONTENT_SETTING_VALUE_ALLOW;
+    else if (value == PCEFSettingValueBlock) wanted = CEF_CONTENT_SETTING_VALUE_BLOCK;
+    else if (value == PCEFSettingValueAsk) wanted = CEF_CONTENT_SETTING_VALUE_ASK;
+    _context->SetContentSetting(address, address, type, wanted);
+    PLog([NSString stringWithFormat:@"content setting %d = %d (%@)", (int)setting, (int)value,
+                                    self.path.lastPathComponent ?: @"private"]);
+}
+
+- (id)preferenceValue:(NSString *)name {
+    CefString cefName = CefFromNSString(name);
+    if (!_ready || !_context || !_context->HasPreference(cefName)) return nil;
+    CefRefPtr<CefValue> value = _context->GetPreference(cefName);
+    return value ? NSObjectFromCefValue(value, 0) : nil;
 }
 
 + (PCEFProfile *)shared {
@@ -719,6 +858,9 @@ private:
 - (void)_evaluationFinished:(int)requestID value:(nullable id)value;
 - (void)_closesItself;
 - (void)_preferredSize:(NSSize)size;
+- (BOOL)_docksInspector;
+- (void)_inspectorCreated:(CefRefPtr<CefWindow>)window view:(CefRefPtr<CefBrowserView>)view;
+- (void)_inspectorDestroyed:(CefRefPtr<CefWindow>)window;
 @property (readwrite, copy) NSString *address;
 @property (readwrite, copy) NSString *title;
 @property (readwrite) BOOL isLoading;
@@ -816,66 +958,9 @@ static bool HandleCanvasMessage(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFram
     return true;
 }
 
-/// The client for a scripted popup's own window: it counts itself and sends Plinth's privacy signals.
-class PopupClient : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefLoadHandler {
+/// Downloads, shared by pages and by popup windows, which a site may open only to start one.
+class DownloadClient : public CefDownloadHandler {
 public:
-    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
-    CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
-    CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
-    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
-        if (frame->IsMain()) SetCanvas(browser, false);
-    }
-    bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source,
-                                  CefRefPtr<CefProcessMessage> message) override {
-        return source == PID_RENDERER && HandleCanvasMessage(browser, frame, message);
-    }
-    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
-                                                                   CefRefPtr<CefRequest>, bool, bool, const CefString &,
-                                                                   bool &) override {
-        return PrivacySignals();
-    }
-    void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
-    void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
-        ForgetCanvas(browser);
-        NoteBrowserClosed();
-    }
-    IMPLEMENT_REFCOUNTING(PopupClient);
-};
-
-/// The client for a page's Developer Tools. CEF would otherwise give DevTools the page's own client, so
-/// the page would take DevTools' address and title for its own, and closing DevTools would close the page.
-class DevToolsClient : public CefClient, public CefLifeSpanHandler, public CefDisplayHandler {
-public:
-    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
-    CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
-    void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString &title) override {
-        CefRefPtr<CefBrowserView> view = CefBrowserView::GetForBrowser(browser);
-        if (view && view->GetWindow()) view->GetWindow()->SetTitle(title);
-    }
-    void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
-    void OnBeforeClose(CefRefPtr<CefBrowser>) override { NoteBrowserClosed(); }
-    IMPLEMENT_REFCOUNTING(DevToolsClient);
-};
-
-class BrowserClient : public CefClient,
-                      public CefDisplayHandler,
-                      public CefLoadHandler,
-                      public CefLifeSpanHandler,
-                      public CefRequestHandler,
-                      public CefKeyboardHandler,
-                      public CefCommandHandler,
-                      public CefDownloadHandler {
-public:
-    explicit BrowserClient(PCEFBrowser *owner) : owner_(owner) {}
-
-    CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
-    CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
-    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
-    CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
-    CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
-    CefRefPtr<CefCommandHandler> GetCommandHandler() override { return this; }
-    CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
-
     // Downloads: saved into Plinth's folder (or where the person chose) and reported to the shell.
     bool OnBeforeDownload(CefRefPtr<CefBrowser>, CefRefPtr<CefDownloadItem> item, const CefString &suggestedName,
                           CefRefPtr<CefBeforeDownloadCallback> callback) override {
@@ -904,6 +989,94 @@ public:
         else gDownloadCallbacks.erase(item->GetId());
         if (gDownloadHandler) gDownloadHandler(DownloadFrom(item));
     }
+};
+
+/// The client for a scripted popup's own window: it counts itself and sends Plinth's privacy signals.
+class PopupClient : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefLoadHandler,
+                    public DownloadClient {
+public:
+    CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
+    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+    CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+    CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
+        if (frame->IsMain()) SetCanvas(browser, false);
+    }
+    bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source,
+                                  CefRefPtr<CefProcessMessage> message) override {
+        return source == PID_RENDERER && HandleCanvasMessage(browser, frame, message);
+    }
+    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+                                                                   CefRefPtr<CefRequest>, bool, bool, const CefString &,
+                                                                   bool &) override {
+        return PrivacySignals();
+    }
+    void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
+    void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+        ForgetCanvas(browser);
+        NoteBrowserClosed();
+    }
+    IMPLEMENT_REFCOUNTING(PopupClient);
+};
+
+/// The client for a page's Developer Tools. CEF would otherwise give DevTools the page's own client, so
+/// the page would take DevTools' address and title for its own, and closing DevTools would close the page.
+class DevToolsClient : public CefClient, public CefLifeSpanHandler, public CefDisplayHandler, public CefKeyboardHandler {
+public:
+    explicit DevToolsClient(PCEFBrowser *owner) : owner_(owner) {}
+    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+    CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+    CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+    // Docked, ⌘W, ⌥⌘I and ⌘Q are Lintel's, before Chromium's own accelerators see them. Everything else
+    // (⌘F, ⌘[ …) stays Developer Tools' own.
+    bool OnPreKeyEvent(CefRefPtr<CefBrowser>, const CefKeyEvent &event, CefEventHandle osEvent, bool *) override {
+        if (event.type != KEYEVENT_RAWKEYDOWN && event.type != KEYEVENT_KEYDOWN) return false;
+        NSEvent *nsEvent = (__bridge NSEvent *)osEvent;
+        PCEFBrowser *owner = owner_;
+        // A modifier on its own arrives here too, and asking such an event for its characters throws.
+        if (nsEvent.type != NSEventTypeKeyDown) {
+            PLog(@"developer tools: not a key press, left alone");
+            return false;
+        }
+        if (!owner.inspectorWindow) return false;
+        NSEventModifierFlags flags = nsEvent.modifierFlags &
+            (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
+        NSString *key = nsEvent.charactersIgnoringModifiers.lowercaseString;
+        // 34 is the I key, which Option turns into another character on some layouts.
+        BOOL ours = (flags == NSEventModifierFlagCommand && ([key isEqualToString:@"w"] || [key isEqualToString:@"q"])) ||
+            (flags == (NSEventModifierFlagCommand | NSEventModifierFlagOption) && ([key isEqualToString:@"i"] || nsEvent.keyCode == 34));
+        return ours && [owner.delegate browser:owner handleKeyEquivalent:nsEvent];
+    }
+    void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString &title) override {
+        CefRefPtr<CefBrowserView> view = CefBrowserView::GetForBrowser(browser);
+        if (view && view->GetWindow()) view->GetWindow()->SetTitle(title);
+    }
+    void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
+    void OnBeforeClose(CefRefPtr<CefBrowser>) override { NoteBrowserClosed(); }
+
+private:
+    __weak PCEFBrowser *owner_;
+    IMPLEMENT_REFCOUNTING(DevToolsClient);
+};
+
+class BrowserClient : public CefClient,
+                      public CefDisplayHandler,
+                      public CefLoadHandler,
+                      public CefLifeSpanHandler,
+                      public CefRequestHandler,
+                      public CefKeyboardHandler,
+                      public CefCommandHandler,
+                      public DownloadClient {
+public:
+    explicit BrowserClient(PCEFBrowser *owner) : owner_(owner) {}
+
+    CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+    CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+    CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+    CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+    CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+    CefRefPtr<CefCommandHandler> GetCommandHandler() override { return this; }
+    CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
 
     // Display
     void OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString &url) override {
@@ -958,7 +1131,7 @@ public:
     }
     void OnBeforeDevToolsPopup(CefRefPtr<CefBrowser>, CefWindowInfo &, CefRefPtr<CefClient> &client, CefBrowserSettings &,
                                CefRefPtr<CefDictionaryValue> &, bool *) override {
-        client = new DevToolsClient();
+        client = new DevToolsClient(owner_);
     }
     void OnAfterCreated(CefRefPtr<CefBrowser>) override { gLiveBrowsers++; }
     // window.close() in an extension's popup closes it.
@@ -1114,9 +1287,39 @@ private:
     IMPLEMENT_REFCOUNTING(PopupWindowDelegate);
 };
 
-/// Developer Tools get an ordinary window of their own, as Chrome's undocked DevTools do: beside the Lintel
-/// window when the screen has room, else over its right-hand side, and free to move, resize and close.
-/// A floating child window would sit on the page and move with it.
+/// The borderless window that holds a page's docked Developer Tools. The shell places it as a child
+/// beside the page and draws the header with the close button above it.
+class InspectorWindowDelegate : public CefWindowDelegate {
+public:
+    InspectorWindowDelegate(PCEFBrowser *owner, CefRefPtr<CefBrowserView> view) : owner_(owner), view_(view) {}
+    void OnWindowCreated(CefRefPtr<CefWindow> window) override {
+        window->AddChildView(view_);
+        [owner_ _inspectorCreated:window view:view_];
+    }
+    void OnWindowDestroyed(CefRefPtr<CefWindow> window) override {
+        view_ = nullptr;
+        [owner_ _inspectorDestroyed:window];
+    }
+    bool CanClose(CefRefPtr<CefWindow>) override {
+        CefRefPtr<CefBrowser> browser = view_ ? view_->GetBrowser() : nullptr;
+        return browser ? browser->GetHost()->TryCloseBrowser() : true;
+    }
+    bool IsFrameless(CefRefPtr<CefWindow>) override { return true; }
+    bool WithStandardWindowButtons(CefRefPtr<CefWindow>) override { return false; }
+    bool CanMaximize(CefRefPtr<CefWindow>) override { return false; }
+    bool CanMinimize(CefRefPtr<CefWindow>) override { return false; }
+    CefRect GetInitialBounds(CefRefPtr<CefWindow>) override { return CefRect(-20000, -20000, 600, 600); }
+    cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+
+private:
+    __weak PCEFBrowser *owner_;
+    CefRefPtr<CefBrowserView> view_;
+    IMPLEMENT_REFCOUNTING(InspectorWindowDelegate);
+};
+
+/// Developer Tools of anything but a page in a window (a mini window, a peek) get an ordinary window of their
+/// own, as Chrome's undocked DevTools do: beside the Lintel window when the screen has room, else over its
+/// right-hand side, and free to move, resize and close.
 class DevToolsWindowDelegate : public CefWindowDelegate {
 public:
     explicit DevToolsWindowDelegate(CefRefPtr<CefBrowserView> view) : view_(view) {}
@@ -1273,7 +1476,9 @@ CefRefPtr<CefBrowserViewDelegate> BrowserViewDelegate::GetDelegateForPopupBrowse
 
 bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, CefRefPtr<CefBrowserView> popup,
                                                     bool isDevTools) {
-    if (isDevTools) CefWindow::CreateTopLevelWindow(new DevToolsWindowDelegate(popup));
+    PCEFBrowser *owner = owner_;
+    if (isDevTools && [owner _docksInspector]) CefWindow::CreateTopLevelWindow(new InspectorWindowDelegate(owner, popup));
+    else if (isDevTools) CefWindow::CreateTopLevelWindow(new DevToolsWindowDelegate(popup));
     else CefWindow::CreateTopLevelWindow(new PopupWindowDelegate(popup));
     return true;
 }
@@ -1298,6 +1503,12 @@ bool BrowserViewDelegate::OnPopupBrowserViewCreated(CefRefPtr<CefBrowserView>, C
     BOOL _closingItself;
     /// Set while Chromium is told about a key window that isn't one (setActsAsActiveWindow:).
     BOOL _pretendingKey;
+    /// The docked Developer Tools: their window, its NSWindow and view.
+    CefRefPtr<CefWindow> _inspector;
+    CefRefPtr<CefBrowserView> _inspectorView;
+    NSWindow *_inspectorHostWindow;
+    BOOL _inspectorClosing;
+    BOOL _inspectorReopens;
 }
 
 static int gNextEvaluationID = 1;
@@ -1408,7 +1619,86 @@ static int gNextDevToolsMessageID = 1000000;
     if (keyboard && NSApp.keyWindow != keyboard) [keyboard makeKeyWindow];
 }
 
+- (NSWindow *)inspectorWindow { return _inspectorClosing ? nil : _inspectorHostWindow; }
+
+- (BOOL)_docksInspector {
+    return _kind == PCEFBrowserKindPage && !_closed && [self.delegate respondsToSelector:@selector(browserInspectorChanged:)];
+}
+
+- (void)_inspectorCreated:(CefRefPtr<CefWindow>)window view:(CefRefPtr<CefBrowserView>)view {
+    _inspector = window;
+    _inspectorView = view;
+    _inspectorClosing = NO;
+    id handle = (__bridge id)window->GetWindowHandle();
+    NSWindow *ns = [handle isKindOfClass:NSWindow.class] ? handle : [(NSView *)handle window];
+    ns.excludedFromWindowsMenu = YES;
+    ns.hasShadow = NO;
+    ns.identifier = @"plinth.devtools.panel";
+    _inspectorHostWindow = ns;
+    [self _inspectorChanged];
+}
+
+- (void)_inspectorDestroyed:(CefRefPtr<CefWindow>)window {
+    // An older one finishing to close must not take the one opened since.
+    if (!_inspector || !_inspector->IsSame(window)) return;
+    _inspector = nullptr;
+    _inspectorView = nullptr;
+    _inspectorHostWindow = nil;
+    _inspectorClosing = NO;
+    [self _inspectorChanged];
+    if (!_inspectorReopens) return;
+    _inspectorReopens = NO;
+    // Chromium still counts the old ones until this turn is over.
+    dispatch_async(dispatch_get_main_queue(), ^{ [self openInspector]; });
+}
+
+- (void)openInspector {
+    if (_closed) return;
+    if (_inspectorClosing) _inspectorReopens = YES;
+    else [self executeChromeCommand:@"IDC_DEV_TOOLS"];
+}
+
+/// On the next turn: CEF may be in the middle of making or closing the window.
+- (void)_inspectorChanged {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        id<PCEFBrowserDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:@selector(browserInspectorChanged:)]) [delegate browserInspectorChanged:self];
+    });
+}
+
+- (void)attachInspectorTo:(NSWindow *)parent frame:(NSRect)frame {
+    NSWindow *ns = _inspectorHostWindow;
+    if (!_inspector || !ns) return;
+    if (!parent || _inspectorClosing) {
+        if (ns.parentWindow) [ns.parentWindow removeChildWindow:ns];
+        _inspector->Hide();
+        return;
+    }
+    if (ns.parentWindow && ns.parentWindow != parent) [ns.parentWindow removeChildWindow:ns];
+    _inspector->SetBounds(CefRectFromScreenRect(frame));
+    if (!_inspector->IsVisible()) _inspector->Show();
+    if (ns.parentWindow != parent) [parent addChildWindow:ns ordered:NSWindowAbove];
+}
+
+- (void)focusInspector {
+    if (!self.inspectorWindow) return;
+    [_inspectorHostWindow makeKeyWindow];
+    if (_inspectorView) _inspectorView->RequestFocus();
+}
+
+- (void)closeInspector {
+    _inspectorReopens = NO;
+    if (!_inspector || _inspectorClosing) return;
+    // Out of sight at once; Chromium takes its time closing it.
+    [self attachInspectorTo:nil frame:NSZeroRect];
+    _inspectorClosing = YES;
+    if (_browser) _browser->GetHost()->CloseDevTools();
+    else _inspector->Close();
+    [self _inspectorChanged];
+}
+
 - (void)attachTo:(NSWindow *)parent frame:(NSRect)frame cornerRadius:(CGFloat)cornerRadius {
+    if (!parent) [self attachInspectorTo:nil frame:NSZeroRect];
     if (!_host || !_hostWindow) return;
     NSWindow *ns = _hostWindow;
     if (!parent) {
@@ -1452,6 +1742,10 @@ static int gNextDevToolsMessageID = 1000000;
     [self _endDevToolsCalls];
     _browser = nullptr;
     _client = nullptr;
+    if (_inspector) {
+        [self attachInspectorTo:nil frame:NSZeroRect];
+        _inspector->Close();
+    }
     if (_host) _host->Close();
     _browserView = nullptr;
     [self.delegate browserDidClose:self];
@@ -1668,6 +1962,7 @@ static int gNextDevToolsMessageID = 1000000;
         [gClosing addObject:self];
     }
     if (_browser) {
+        [self closeInspector];
         _browser->GetHost()->CloseBrowser(true);
     } else {
         // Chromium never started it: closing its window is enough.

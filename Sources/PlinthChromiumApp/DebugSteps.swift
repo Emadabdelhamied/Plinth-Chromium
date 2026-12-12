@@ -23,7 +23,8 @@ import PlinthSidebar
 ///
 /// The app icon: exporticon <folder> (an .iconset and each colourway, for Scripts/dev/make-icon.sh) · fonts
 ///
-/// Address, quitting and updates: addresstop on|off · quitprefs [warn on|off] · xbutton (the close button) ·
+/// Address, quitting and updates: addresstop on|off · quitprefs [warn on|off] · quitkey <ms> (⌘Q held that long) ·
+/// newpage (⌘T; setting newpage search|homepage|blank · setting homepage <address>) · xbutton (the close button) ·
 /// updatecheck [version] · sleeppages [minutes]
 ///
 /// Closing and Home (Home.swift): selectpin [n] (a click on the n-th pin) · closetab (⌘W) · home (what the window
@@ -33,9 +34,14 @@ import PlinthSidebar
 /// The address above the page and the page's canvas: copylink (the link before the address) · pasteboard ·
 /// chromeclick <x> <y> (a real click on Lintel's own window, in points from its top-left) · canvas (the colour the page's
 /// view shows where the page paints nothing) · pageshot [file] (Chromium's picture of the page, and its corner's colour) ·
-/// devtools <method> [json] (one DevTools method on the page) · inspect [state|close] (Developer Tools' own window). PLINTH_PASTEBOARD=<name> keeps copying off the real pasteboard.
+/// devtools <method> [json] (one DevTools method on the page) · inspect [state|close|width <points>|key w|i|mod] (Developer
+/// Tools docked beside the page: View → Developer Tools, which toggles them; where they are; the header's close button;
+/// a drag of their left edge; ⌘W, ⌥⌘I or ⌘ by itself typed into them). PLINTH_PASTEBOARD=<name> keeps copying off the real pasteboard.
 ///
 /// Extensions (DebugExtensionSteps.swift): extensions · extpin · extclick · extstate · popupstate and more.
+///
+/// Site Settings and Clear browsing data (DebugSiteSteps.swift): siteset <permission> default|<site> allow|block|ask|remove ·
+/// sitestate [permission] · cleardata [history] [cookies] [cache] [lastHour|lastDay|lastWeek|allTime]
 ///
 /// Bookmarks, history, import, passwords and sync (DebugFeatureSteps.swift): bookmark · bookmarks · history ·
 /// bmstate · historycount · clearhistory · import <browser> · arcimport [choices] · arcstate · pw add|list|answer|pending|delete|clear … ·
@@ -152,7 +158,7 @@ enum DebugSteps {
                 + "sites=\((window()?.sites ?? []).map(\.name)) shelf=\(store.shelf.count) title=\(c?.window.title ?? "-") "
                 + "panel=\(c.map { "\($0.chrome.panel)" } ?? "-")")
         case "homeclick":
-            app.controller(for: wid)?.openCommandBar(newPage: true)
+            app.controller(for: wid)?.openHomeSearch()
         case "homestate":
             // What Home lists, as HomeView works it out for this window's size.
             guard let c = app.controller(for: wid), let size = c.window.contentView?.bounds.size else { return }
@@ -199,19 +205,7 @@ enum DebugSteps {
             }
             log("devtools \(method): \(answer.replacingOccurrences(of: "\n", with: " "))")
         case "inspect":
-            // inspect: opens Developer Tools for the selected page, as View → Developer Tools does.
-            // inspect state: its window. inspect close: closes it as its close button does.
-            let tools = NSApp.windows.filter { $0.isVisible && ["plinth.devtools", "plinth.floating-popup"].contains($0.identifier?.rawValue ?? "") }
-            switch arg {
-            case "state":
-                log("inspect: " + (tools.isEmpty ? "none" : tools.map { "\($0.identifier?.rawValue ?? "-") \(NSStringFromRect($0.frame)) title=\($0.title) child=\($0.parent != nil) key=\($0.isKeyWindow)" }.joined(separator: "; ")))
-            case "close":
-                tools.forEach { $0.performClose(nil) }
-                log("inspect: closing \(tools.count)")
-            default:
-                guard let page = window()?.selectedPageID, let browser = app.pool.existing(page) else { log("inspect: no page"); return }
-                log("inspect: \(browser.executeChromeCommand("IDC_DEV_TOOLS"))")
-            }
+            await runInspect(arg, app, wid)
         case "canvas":
             // The colour the selected page's view shows where the page paints nothing (#ffffff, or #121212 for a
             // page in its dark colour scheme), with the appearance.
@@ -241,11 +235,35 @@ enum DebugSteps {
             guard let c = app.controller(for: wid), let size = c.window.contentView?.bounds.size else { return }
             log("addresstop: strip=\(c.geometry.addressStripFrame(in: size).map { NSStringFromRect($0) } ?? "-") "
                 + "page=\(NSStringFromRect(c.geometry.pageFrame(in: size))) attached=\(c.chrome.attached.values.map { NSStringFromRect($0) })")
+        case "newpage":
+            // newpage: ⌘T through the menu; then what the window shows.
+            app.menuNewPage(nil)
+            try? await Task.sleep(for: .seconds(1))
+            log("newpage: selected=\(window()?.selectedPageID.flatMap { store.page($0)?.url.absoluteString } ?? "-") "
+                + "panel=\(app.keyController.map { "\($0.chrome.panel)" } ?? "-")")
+        case "quitkey":
+            // quitkey <ms>: ⌘Q posted as a key press and let go after <ms>. Held past a second, it quits.
+            let number = app.keyController?.window.windowNumber ?? 0
+            let post = { (type: NSEvent.EventType, flags: NSEvent.ModifierFlags) in
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number, context: nil,
+                                                characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+            app.quitConfirmation.commandDown = { true }
+            post(.keyDown, .command)
+            try? await Task.sleep(for: .milliseconds(150))
+            log("quitkey \(arg): hint=\(app.quitConfirmation.isShowingHint) terminating=\(app.isTerminating)")
+            try? await Task.sleep(for: .milliseconds(max(0, (Int(arg) ?? 100) - 150)))
+            post(.keyUp, .command)
+            try? await Task.sleep(for: .milliseconds(1500))
+            log("quitkey \(arg): after release terminating=\(app.isTerminating)")
         case "quitprefs":
-            // quitprefs [warn on|off]: the quitting settings, and what Chromium's own preference says.
+            // quitprefs [warn on|off]: the quitting settings.
             if arg.hasPrefix("warn ") { app.prefs.update { $0.warnBeforeQuitting = arg.hasSuffix(" on") } }
             log("quitprefs: lastWindowQuits=\(app.prefs.value.quitWhenLastWindowCloses) closingThisQuits=\(app.closingQuits(wid)) "
-                + "warn=\(app.prefs.value.warnBeforeQuitting) chromium.confirm_to_quit=\(PCEFRuntime.globalBoolPreference("browser.confirm_to_quit").map { "\($0.boolValue)" } ?? "none")")
+                + "warn=\(app.prefs.value.warnBeforeQuitting)")
         case "sleeppages":
             // sleeppages [minutes]: puts to sleep the pages unused that long (0 by default: every page out of sight).
             let before = app.pool.loadedPageIDs.count
@@ -501,7 +519,7 @@ enum DebugSteps {
             if await runFlutter(command, arg, app) { break }
             if await runDevices(command, arg, app) { break }
             if await runToolbox(command, arg, app) { break }
-            if await !runFeature(command, arg, app), !runGroups(command, arg, app), await !runExtensions(command, arg, app) {
+            if await !runSites(command, arg, app), await !runFeature(command, arg, app), !runGroups(command, arg, app), await !runExtensions(command, arg, app) {
                 log("unknown step \(command)")
             }
         }

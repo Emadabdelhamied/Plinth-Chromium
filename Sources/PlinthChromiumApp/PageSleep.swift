@@ -55,7 +55,8 @@ extension ChromiumApp {
                                               isLoading: { [pool] in pool?.isLoading($0) ?? false }, now: now, after: after)
         var slept: [PageID] = []
         for id in candidates {
-            guard let browser = pool.existing(id) else { continue }
+            // Developer Tools stay with their page until the person closes them.
+            guard let browser = pool.existing(id), browser.inspectorWindow == nil else { continue }
             let playing = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
                 browser.evaluateJavaScript(PageSleep.playingScript) { done.resume(returning: ($0 as? Bool) ?? false) }
             }

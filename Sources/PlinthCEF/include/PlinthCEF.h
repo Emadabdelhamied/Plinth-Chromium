@@ -102,6 +102,26 @@ NS_ASSUME_NONNULL_BEGIN
 @property NSInteger priority;
 @end
 
+/// The site permissions and switches Lintel's Site Settings offers (Chromium's content settings).
+typedef NS_ENUM(NSInteger, PCEFSiteSetting) {
+    PCEFSiteSettingCamera,
+    PCEFSiteSettingMicrophone,
+    PCEFSiteSettingLocation,
+    PCEFSiteSettingNotifications,
+    PCEFSiteSettingPopups,
+    PCEFSiteSettingAutomaticDownloads,
+    PCEFSiteSettingJavaScript,
+    PCEFSiteSettingSound,
+} NS_SWIFT_NAME(PCEFSiteSetting);
+
+typedef NS_ENUM(NSInteger, PCEFSettingValue) {
+    /// Nothing of its own: a site follows the default, and the default is Chromium's.
+    PCEFSettingValueDefault,
+    PCEFSettingValueAllow,
+    PCEFSettingValueBlock,
+    PCEFSettingValueAsk,
+} NS_SWIFT_NAME(PCEFSettingValue);
+
 /// A Chromium profile (CEF request context).
 @interface PCEFProfile : NSObject
 /// The persistent default profile (cookies, extensions, history).
@@ -119,6 +139,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// Sets one Chromium preference. `value` is an NSNumber (bool, integer or double), an NSString, or an
 /// NSDictionary of those. Returns NO, and logs, when Chromium refuses it.
 - (BOOL)setPreference:(NSString *)name value:(id)value;
+/// What applies to the page at `url` (the default for nil). Call once the profile is ready.
+- (PCEFSettingValue)contentSetting:(PCEFSiteSetting)setting url:(nullable NSString *)url;
+/// Sets what applies to the site of `url`, or the default for nil. `PCEFSettingValueDefault` takes a site's
+/// own setting away. A private profile takes site settings but no defaults.
+- (void)setContentSetting:(PCEFSettingValue)value setting:(PCEFSiteSetting)setting url:(nullable NSString *)url;
+/// One preference's current value as Foundation objects, or nil when there is no such preference.
+- (nullable id)preferenceValue:(NSString *)name;
+/// Empties the profile's whole HTTP cache. `completion` runs once on the main thread; NO if Chromium
+/// couldn't be asked or didn't answer within half a minute.
+- (void)clearHTTPCache:(void (^)(BOOL cleared))completion NS_SWIFT_NAME(clearHTTPCache(completion:));
+/// Deletes every cookie in the profile and writes that to disk. `completion` runs once on the main
+/// thread; NO if Chromium couldn't be asked or didn't answer within half a minute.
+- (void)deleteAllCookies:(void (^)(BOOL deleted))completion NS_SWIFT_NAME(deleteAllCookies(completion:));
 /// Stores cookies, replacing any with the same name, host and path, then writes them to disk.
 /// `completion` runs once on the main thread with how many Chromium accepted.
 - (void)storeCookies:(NSArray<PCEFCookie *> *)cookies completion:(void (^)(NSInteger stored))completion
@@ -165,6 +198,9 @@ typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {
 - (void)browser:(PCEFBrowser *)browser mediaMessage:(NSDictionary *)message frameURL:(NSString *)frameURL;
 /// The size an extension browser's contents want (its popup fits itself to them).
 - (void)browser:(PCEFBrowser *)browser preferredSizeChanged:(NSSize)size;
+/// The page's Developer Tools opened or closed. A delegate that answers this docks them itself (see
+/// `inspectorWindow`); for any other they get a window of their own.
+- (void)browserInspectorChanged:(PCEFBrowser *)browser;
 @end
 
 typedef NS_ENUM(NSInteger, PCEFBrowserKind) {
@@ -249,6 +285,16 @@ typedef NS_ENUM(NSInteger, PCEFBrowserKind) {
 - (void)attachTo:(nullable NSWindow *)parent frame:(NSRect)frame cornerRadius:(CGFloat)cornerRadius;
 /// Gives the page keyboard focus.
 - (void)focus;
+/// The frameless window holding the page's docked Developer Tools, while they are open (nil otherwise).
+@property (nonatomic, readonly, nullable) NSWindow *inspectorWindow;
+/// Like -attachTo:frame:cornerRadius:, for that window. Hiding the page hides it too.
+- (void)attachInspectorTo:(nullable NSWindow *)parent frame:(NSRect)frame;
+/// Opens Developer Tools, as View → Developer Tools does; if the docked ones are still closing, once they have.
+- (void)openInspector;
+/// Gives the docked Developer Tools the keyboard.
+- (void)focusInspector;
+/// Closes the docked Developer Tools. The page stays as it is.
+- (void)closeInspector;
 /// Makes Chromium treat this page's window as the active one, whichever window has the keyboard, so
 /// extensions' "the active tab" is this page. NO gives that up, but it stays the one last active.
 /// Passing NO right after YES just records which page is in front.

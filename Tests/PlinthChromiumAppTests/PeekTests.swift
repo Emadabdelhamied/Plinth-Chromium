@@ -49,6 +49,13 @@ import Testing
         #expect(LinkOpening.decide(.currentTab, userGesture: true, url: web) == .page(background: false))
     }
 
+    @Test func aBlankWindowThePageFillsInKeepsItsOpener() {
+        let blank = URL(string: "about:blank")!
+        #expect(LinkOpening.decide(.foregroundTab, userGesture: true, url: blank) == .popup)
+        #expect(LinkOpening.decide(.newWindow, userGesture: true, url: blank) == .popup)
+        #expect(LinkOpening.decide(.foregroundTab, userGesture: false, url: blank) == .page(background: false))
+    }
+
     @Test func scriptedPopupsKeepTheirOwnWindow() {
         #expect(LinkOpening.decide(.popup, userGesture: true, url: web) == .popup)
         #expect(LinkOpening.decide(.popup, userGesture: false, url: web) == .popup)

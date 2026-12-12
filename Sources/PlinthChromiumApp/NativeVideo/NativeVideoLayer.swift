@@ -2,6 +2,14 @@ import AppKit
 import AVFoundation
 import AVKit
 
+/// Where a video was when its player was let go, so the next one carries on from there.
+struct NativeVideoResume {
+    var time: CMTime
+    var hasPlayed: Bool
+    var pausedByPerson: Bool
+    var muted: Bool
+}
+
 /// One video the page couldn't play, drawn by macOS (AVFoundation) in a small borderless window over its
 /// place in the page. The window is a child of the page's own window, so it moves and hides with it. It is
 /// cut to the visible part of the video with the page's rounded corners, uses macOS's floating controls,
@@ -26,11 +34,20 @@ final class NativeVideoLayer: NSObject {
     private var pausingItself = false
     /// True once it has played: it no longer autoplays on its own after the person has seen it.
     private var hasPlayed = false
+    /// When it was last on screen, in the controller's count.
+    var lastShown = 0
+    var isShown: Bool { shown }
+    /// Off screen and not playing (in picture in picture it may still be): its player can go.
+    var isIdle: Bool { !shown && player.timeControlStatus == .paused }
+    var resume: NativeVideoResume {
+        NativeVideoResume(time: player.currentTime(), hasPlayed: hasPlayed,
+                          pausedByPerson: pausedByPerson, muted: player.isMuted)
+    }
 
     /// Scrolling over the video scrolls the page: `point` is in the page view's points (top-left origin).
     var onScroll: ((_ point: NSPoint, _ deltaX: CGFloat, _ deltaY: CGFloat) -> Void)?
 
-    init(frame: NativeVideoFrame) {
+    init(frame: NativeVideoFrame, resume: NativeVideoResume? = nil) {
         id = frame.id
         url = frame.url
         self.frame = frame
@@ -43,6 +60,12 @@ final class NativeVideoLayer: NSObject {
         playerView = NativeVideoPlayerView()
         window = NativeVideoWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
         super.init()
+        if let resume {
+            hasPlayed = resume.hasPlayed
+            pausedByPerson = resume.pausedByPerson
+            player.isMuted = resume.muted
+            if resume.time.isNumeric, resume.time > .zero { player.seek(to: resume.time) }
+        }
 
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -85,7 +108,9 @@ final class NativeVideoLayer: NSObject {
         self.frame = frame
         self.host = host
         playerView.videoGravity = frame.fill ? .resizeAspectFill : .resizeAspect
-        guard pageVisible, !frame.hidden, host.isVisible, let content = host.contentView,
+        if let content = host.contentView { limitResolution(pageWidth: content.bounds.width, scale: host.backingScaleFactor) }
+        // A page out of sight stops its silent videos; one with sound plays on, as in Chrome.
+        guard pageVisible, !frame.hidden, !(frame.away && player.isMuted), host.isVisible, let content = host.contentView,
               let placement = NativeVideoPlacement.place(frame, pageSize: content.bounds.size) else {
             hide()
             return
@@ -110,6 +135,16 @@ final class NativeVideoLayer: NSObject {
             if ready { fadeIn() }
         }
         autoplay(shownFraction: placement.shownFraction)
+    }
+
+    /// Only ever raised, so a stream isn't switched back and forth as the page is resized.
+    private func limitResolution(pageWidth: CGFloat, scale: CGFloat) {
+        guard let item = player.currentItem, frame.viewport.width > 0 else { return }
+        let pixels = max(frame.rect.width, frame.rect.height) * pageWidth / frame.viewport.width * scale
+        let side = NativeVideoQuality.maximumSide(forPixels: pixels)
+        if side > item.preferredMaximumResolution.width {
+            item.preferredMaximumResolution = CGSize(width: side, height: side)
+        }
     }
 
     /// For the "videos" debug step.

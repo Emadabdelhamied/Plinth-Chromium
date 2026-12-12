@@ -72,6 +72,28 @@ import Testing
         #expect(NativeVideoPlacement.place(f, pageSize: CGSize(width: 1000, height: 800)) == nil)
     }
 
+    @Test func aPlayerIsReadyOnlyForVideosOnScreenOrNear() throws {
+        func near(_ y: Int) -> Bool {
+            guard case .video(let f) = NativeVideoMessage(body(["y": y])) else { return false }
+            return f.isNear
+        }
+        #expect(near(200) && near(1100) && near(-500))
+        #expect(!near(1300) && !near(-700))
+    }
+
+    @Test func keepsOnlyTheMostRecentlySeenPausedPlayers() {
+        let idle = [(key: "a", lastShown: 1), (key: "b", lastShown: 4), (key: "c", lastShown: 2), (key: "d", lastShown: 3)]
+        #expect(NativeVideoBudget.release(idle, keeping: 2) == ["c", "a"])
+        #expect(NativeVideoBudget.release(idle, keeping: 4).isEmpty)
+    }
+
+    @Test func asksAStreamForNoMorePictureThanTheBoxShows() {
+        #expect(NativeVideoQuality.maximumSide(forPixels: 500) == 640)
+        #expect(NativeVideoQuality.maximumSide(forPixels: 1100) == 1280)
+        #expect(NativeVideoQuality.maximumSide(forPixels: 1800) == 1920)
+        #expect(NativeVideoQuality.maximumSide(forPixels: 5000) == 3840)
+    }
+
     @Test func theScriptStaysOutOfFramesAndOutOfTheWayWhenTheEngineCanPlayH264() {
         let s = NativeVideoScript.source
         #expect(s.contains("window.top !== window"))

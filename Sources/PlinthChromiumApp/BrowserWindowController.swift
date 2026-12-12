@@ -4,6 +4,7 @@ import SwiftUI
 import PlinthAI
 import PlinthCEF
 import PlinthModel
+import PlinthSettings
 import PlinthPanels
 import PlinthStore
 
@@ -55,6 +56,9 @@ final class WindowChrome {
     /// The gap between split panes (view coordinates), where the divider can be dragged.
     var splitDivider: CGRect?
     var draggingDivider = false
+    /// Where each shown page's docked Developer Tools are (view coordinates), and the one being resized.
+    var inspectors: [PageID: ContentGeometry.InspectorFrames] = [:]
+    var draggingInspector: PageID?
     // Ask (Ask.swift).
     var askScope: AskScope = .page
     var askAnswer = ""
@@ -102,6 +106,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     var askTask: Task<Void, Never>?
     /// The split's left share while the divider is being dragged; saved to the store when it's let go.
     private var liveSplitFraction: Double?
+    /// The Developer Tools panel's width while its edge is being dragged; saved when it's let go.
+    private var liveInspectorWidth: CGFloat?
 
     init(app: ChromiumApp, windowID: WindowID) {
         self.app = app
@@ -246,13 +252,19 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         let size = contentSize
         let g = geometry
         let shownFraction = ids.count == 2 ? (liveSplitFraction ?? fraction) : fraction
-        let rooms: [CGRect] = ids.count == 2
+        var rooms: [CGRect] = ids.count == 2
             ? { let (a, b) = g.splitFrames(in: size, fraction: shownFraction); return [a, b] }()
             : ids.isEmpty ? [] : [g.pageFrame(in: size)]
+        // A page with Developer Tools open gives up the right of its room to them.
+        let inspectors = dockInspectors(&rooms, pages: ids, in: size)
+        if chrome.inspectors != inspectors { chrome.inspectors = inspectors }
         // A page shown as a device gets the device's screen, centred in its room (Devices/).
         let frames = app.devices.place(rooms, pages: ids, in: self)
         let divider = ids.count == 2 && !chrome.chromeHidden ? g.splitDivider(in: size, fraction: shownFraction) : nil
         if chrome.splitDivider != divider { chrome.splitDivider = divider }
+
+        // Developer Tools can hold the keyboard: going out of sight with it, or taking it as they come back.
+        let toolsHadKeys = inspectorHasKeyboard(shown)
 
         // A video playing in a page that is going out of sight floats on in picture in picture, and
         // comes back when its page does (AutoPictureInPicture.swift). Asked before the page is hidden.
@@ -277,6 +289,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
                 browser.attach(to: window, frame: window.convertToScreen(frame),
                               cornerRadius: app.devices.cornerRadius(for: id, in: windowID) ?? g.cornerRadius)
                 if chrome.attached[id] != frame { chrome.attached[id] = frame }
+                let tools = inspectors[id]?.tools
+                browser.attachInspector(to: tools == nil ? nil : window, frame: tools.map(window.convertToScreen) ?? .zero)
             } else {
                 pending.append(frame)   // drawn as a blank page until Chromium's window exists
             }
@@ -296,10 +310,70 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
         if changed {
             closePeek()
             if chrome.panel == .find { chrome.panel = .none }
-            if chrome.panel == .none, window.isKeyWindow || app.pool.existing(ids.first ?? PageID())?.hostWindow?.isKeyWindow == true {
+            if chrome.panel == .none, window.isKeyWindow || app.pool.existing(ids.first ?? PageID())?.hostWindow?.isKeyWindow == true
+                || toolsHadKeys || inspectorHasKeyboard(ids) {
                 focusPage()
             }
+            // Showing the tools again can give their window the keyboard a turn later; it is the page's.
+            if !inspectors.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    if let self, self.inspectorHasKeyboard(self.shown) { self.focusPage() }
+                }
+            }
         }
+    }
+
+    // MARK: Developer Tools panel
+
+    private func dockInspectors(_ rooms: inout [CGRect], pages: [PageID], in size: CGSize) -> [PageID: ContentGeometry.InspectorFrames] {
+        // A page in full screen has the whole window.
+        guard !chrome.chromeHidden else { return [:] }
+        var docked: [PageID: ContentGeometry.InspectorFrames] = [:]
+        let width = liveInspectorWidth ?? app.prefs.value.inspectorWidth.map { CGFloat($0) }
+        for (index, id) in pages.enumerated() where index < rooms.count && app.pool.existing(id)?.inspectorWindow != nil {
+            let frames = ContentGeometry.inspectorFrames(in: rooms[index], areaWidth: geometry.pageFrame(in: size).width, width: width)
+            docked[id] = frames
+            rooms[index] = frames.page
+        }
+        return docked
+    }
+
+    private func inspectorHasKeyboard(_ pages: [PageID]) -> Bool {
+        pages.contains { app.pool.existing($0)?.inspectorWindow?.isKeyWindow == true }
+    }
+
+    /// The page's Developer Tools opened (they take the keyboard) or closed (the page takes it back).
+    func inspectorChanged(_ id: PageID) {
+        refreshContent()
+        guard shown.contains(id), chrome.panel == .none, let browser = app.pool.existing(id) else { return }
+        if browser.inspectorWindow != nil {
+            browser.focusInspector()
+        } else if NSApp.keyWindow == nil || NSApp.keyWindow === window || NSApp.keyWindow?.parent === window {
+            browser.hostWindow?.makeKey()
+            browser.focus()
+        }
+    }
+
+    /// The panel's left edge moved to `x` (view coordinates).
+    func dragInspectorEdge(of id: PageID, to x: CGFloat) {
+        guard let room = chrome.inspectors[id]?.room else { return }
+        chrome.draggingInspector = id
+        liveInspectorWidth = ContentGeometry.inspectorWidth(forEdgeAt: x, in: room)
+        refreshContent()
+    }
+
+    func endInspectorDrag() {
+        chrome.draggingInspector = nil
+        guard let width = liveInspectorWidth else { return }
+        app.prefs.update { $0.inspectorWidth = Double(width) }
+        liveInspectorWidth = nil
+        refreshContent()
+    }
+
+    /// Double-clicking the edge goes back to the default share.
+    func resetInspectorWidth() {
+        app.prefs.update { $0.inspectorWidth = nil }
+        refreshContent()
     }
 
     /// The split divider moved to `x` (view coordinates). The pages follow it at once; the store
@@ -428,9 +502,20 @@ final class BrowserWindowController: NSObject, NSWindowDelegate, WindowPanels {
     }
 
     func openCommandBar(newPage: Bool) {
+        // A new page may open the homepage or a blank page (Settings) instead of the command bar.
+        if newPage, case .open(let url) = NewPageAction.decide(app.settings.value) {
+            closePeek()
+            dismissPanel()
+            app.store.openPage(url: url, in: windowID)
+            refreshContent()
+            return
+        }
         let current = newPage ? "" : (app.shownSelection(in: windowID).flatMap { app.store.page($0)?.url.absoluteString } ?? "")
         showPanel(.command(text: current, newPage: newPage))
     }
+
+    /// Home's search bar: it always searches, whatever a new page shows.
+    func openHomeSearch() { showPanel(.command(text: "", newPage: true)) }
 
     func toggleShelf() {
         if chrome.panel == .shelf { dismissPanel() } else { showPanel(.shelf) }

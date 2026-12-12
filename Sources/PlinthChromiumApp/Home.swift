@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import PlinthModel
 import PlinthPanels
+import PlinthSettings
 
 /// Home: what a window shows when it has no page to show. A greeting, a search bar, and the places you
 /// go back to (see `HomeView`).
@@ -164,13 +165,16 @@ struct HomeView: View {
             .allowsHitTesting(false)
     }
 
+    /// ⌘T opens the homepage or a blank page when Settings says so; ⌘L always searches.
+    private var shortcut: String { NewPageAction.decide(app.settings.value) == .commandBar ? "⌘T" : "⌘L" }
+
     private func searchBar(width: CGFloat, accent: Color) -> some View {
-        Button { controller.openCommandBar(newPage: true) } label: {
+        Button { controller.openHomeSearch() } label: {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
                 Text("Search or enter an address").font(.system(size: 15))
                 Spacer(minLength: 12)
-                Text("⌘T").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(palette.tertiary)
+                Text(shortcut).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(palette.tertiary)
             }
             .foregroundStyle(palette.secondary)
             .padding(.horizontal, 20)
@@ -182,7 +186,7 @@ struct HomeView: View {
         }
         .buttonStyle(PressStyle(scale: 0.98))
         .onHover { hovered = $0 }
-        .help("Search or enter an address (⌘T)")
+        .help("Search or enter an address (\(shortcut))")
     }
 
     private func section<Content: View>(_ title: String, trailing: (String, () -> Void)? = nil,

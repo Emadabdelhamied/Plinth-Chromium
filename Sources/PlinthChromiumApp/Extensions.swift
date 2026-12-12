@@ -453,7 +453,7 @@ final class ExtensionsController: NSObject, PCEFBrowserDelegate {
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, let popup = self.popup, let clicked = event.window, clicked !== popup.browser.hostWindow
             else { return event }
-            let isPlinth = clicked is OverlayWindow || clicked.identifier?.rawValue == "plinth.page"
+            let isPlinth = clicked is OverlayWindow || ["plinth.page", "plinth.devtools.panel"].contains(clicked.identifier?.rawValue)
                 || ChromiumApp.shared.allControllers.contains { $0.window === clicked }
             if isPlinth {
                 self.dismissed = (popup.id, Date())

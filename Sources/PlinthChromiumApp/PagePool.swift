@@ -31,6 +31,8 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
         var passwordMessage: (PageID, PCEFBrowser, PasswordScriptMessage) -> Void = { _, _, _ in }
         /// A message from the native video script (NativeVideo/).
         var mediaMessage: (PageID, [AnyHashable: Any]) -> Void = { _, _ in }
+        /// The page's docked Developer Tools opened or closed.
+        var inspectorChanged: (PageID) -> Void = { _ in }
     }
 
     var callbacks = Callbacks()
@@ -166,6 +168,23 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
 
     /// The zoom level ⌘0 goes back to: the default page zoom from Settings.
     var defaultZoomLevel: Double = 0
+    /// Defaults used earlier in this run (see `ChromiumPreferences.zoomToFollow`).
+    private var pastZoomLevels: [Double] = []
+
+    func changeDefaultZoom(to level: Double) {
+        guard level != defaultZoomLevel else { return }
+        pastZoomLevels.removeAll { $0 == level }
+        pastZoomLevels.append(defaultZoomLevel)
+        defaultZoomLevel = level
+        browsers.values.forEach(followDefaultZoom)
+    }
+
+    private func followDefaultZoom(_ b: PCEFBrowser) {
+        if let level = ChromiumPreferences.zoomToFollow(current: b.zoomLevel, chromiumDefault: b.defaultZoomLevel,
+                                                       past: pastZoomLevels, new: defaultZoomLevel) {
+            b.zoomLevel = level
+        }
+    }
 
     /// Chromium zoom levels: each step is 20% (level 1 ≈ 120%).
     func zoom(_ page: PageID, by step: Double) {
@@ -232,7 +251,11 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
 
     func browserLoadingStateChanged(_ browser: PCEFBrowser) {
         guard let id = id(of: browser) else { return }
-        if !browser.isLoading { progress[id] = nil }
+        if !browser.isLoading {
+            progress[id] = nil
+            // A site opened since the default changed still starts at the old one.
+            followDefaultZoom(browser)
+        }
         callbacks.loadingChanged(id)
     }
 
@@ -298,6 +321,16 @@ final class PagePool: NSObject, PCEFBrowserDelegate, PageNavigating {
 
     func browserDidActivate(_ browser: PCEFBrowser) {
         if let id = id(of: browser) { callbacks.activated(id) }
+    }
+
+    /// Answering this is what docks a page's Developer Tools in its window (InspectorPanel.swift).
+    func browserInspectorChanged(_ browser: PCEFBrowser) {
+        if let id = id(of: browser) { callbacks.inspectorChanged(id) }
+    }
+
+    /// The page whose docked Developer Tools are in `window`.
+    func pageInspected(by window: NSWindow) -> PageID? {
+        browsers.first { $0.value.inspectorWindow === window }?.key
     }
 
     func browser(_ browser: PCEFBrowser, passwordMessage message: [AnyHashable: Any], frame frameID: String,
