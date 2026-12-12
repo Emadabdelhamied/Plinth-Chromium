@@ -25,6 +25,10 @@ struct ArcImportOutcome: Equatable {
     var history = 0
     var bookmarks = 0
     var cookies = 0
+    /// Cookies not stored because the profile already had them.
+    var cookiesLeftAlone = 0
+    /// Google account cookies, which are never brought over.
+    var cookiesGoogle = 0
     var passwords = PasswordImportResult()
     /// Why no passwords came over. Kept apart so it never hides what the rest of the import did.
     var passwordFailure: String?
@@ -105,16 +109,22 @@ extension ChromiumApp {
             }.value
             switch read {
             case .success(let found):
-                var tried = 0
+                var tried = 0, unchecked = 0
                 // The default profile's cookies go in last, so it wins where two Arc profiles share a Plinth one.
                 let byProfile = Dictionary(grouping: found.cookies) { place.profile(forFolder: $0.profile) }
                 for (id, cookies) in byProfile {
                     tried += cookies.count
-                    outcome.cookies += await keep(cookies.sorted { ($0.profile == "Default" ? 1 : 0) < ($1.profile == "Default" ? 1 : 0) },
-                                                  in: profileRegistry.profile(id))
+                    let kept = await keep(cookies.sorted { ($0.profile == "Default" ? 1 : 0) < ($1.profile == "Default" ? 1 : 0) },
+                                          in: profileRegistry.profile(id))
+                    outcome.cookies += kept.stored
+                    outcome.cookiesLeftAlone += kept.leftAlone
+                    outcome.cookiesGoogle += kept.google
+                    unchecked += kept.unchecked
                 }
                 let left = found.partitioned + found.undecryptable + tried - outcome.cookies
+                    - outcome.cookiesLeftAlone - outcome.cookiesGoogle - unchecked
                 if left > 0 { outcome.notes.append("\(ArcImportCopy.counted(left, "cookie")) couldn't be brought over, so a few sites may ask you to sign in.") }
+                outcome.notes += ArcImportCopy.cookieNotes(leftAlone: outcome.cookiesLeftAlone, google: outcome.cookiesGoogle, unchecked: unchecked)
             case .failure(let failure):
                 failures.append(failure)
                 outcome.notes.append("Sign-ins weren't imported. " + failure.message)
@@ -146,8 +156,18 @@ extension ChromiumApp {
         return outcome
     }
 
-    private func keep(_ cookies: [ImportedCookie], in profile: PCEFProfile) async -> Int {
-        let converted = cookies.map { source in
+    /// Stores what `CookiePlan` allows. Never overwrites: if the profile's cookies can't be listed,
+    /// nothing is stored and the cookies count as `unchecked`.
+    private func keep(_ cookies: [ImportedCookie], in profile: PCEFProfile) async -> (stored: Int, leftAlone: Int, google: Int, unchecked: Int) {
+        let existing: [PCEFCookieKey]? = await withCheckedContinuation { done in
+            profile.whenReady { profile.existingCookieKeys { done.resume(returning: $0) } }
+        }
+        guard let existing else {
+            let google = cookies.filter { CookiePlan.isGoogleAccountHost($0.host) }.count
+            return (0, 0, google, cookies.count - google)
+        }
+        let plan = CookiePlan.make(cookies, existing: Set(existing.map { CookiePlan.Key(host: $0.host, name: $0.name, path: $0.path) }))
+        let converted = plan.toStore.map { source in
             let cookie = PCEFCookie()
             cookie.host = source.host
             cookie.name = source.name
@@ -160,9 +180,10 @@ extension ChromiumApp {
             cookie.priority = source.priority
             return cookie
         }
-        return await withCheckedContinuation { done in
+        let stored: Int = await withCheckedContinuation { done in
             profile.whenReady { profile.storeCookies(converted) { done.resume(returning: $0) } }
         }
+        return (stored, plan.leftAlone, plan.google, 0)
     }
 }
 
@@ -170,6 +191,19 @@ extension ChromiumApp {
 enum ArcImportCopy {
     static func counted(_ n: Int, _ noun: String, _ plural: String? = nil) -> String {
         "\(n.formatted()) \(n == 1 ? noun : plural ?? noun + "s")"
+    }
+
+    /// What the cookie import left alone, and why.
+    static func cookieNotes(leftAlone: Int, google: Int, unchecked: Int) -> [String] {
+        var notes: [String] = []
+        if leftAlone > 0 {
+            notes.append("\(counted(leftAlone, "cookie")) \(leftAlone == 1 ? "was" : "were") left alone because you're already signed in there.")
+        }
+        if google > 0 { notes.append("Google accounts aren't brought over: sign in to them again.") }
+        if unchecked > 0 {
+            notes.append("\(counted(unchecked, "cookie")) \(unchecked == 1 ? "was" : "were") left alone because Lintel couldn't check what it already has.")
+        }
+        return notes
     }
 
     static func list(_ parts: [String]) -> String {

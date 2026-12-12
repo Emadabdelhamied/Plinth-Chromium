@@ -159,6 +159,16 @@ import PlinthStore
         #expect(recorder.log.contains("mark Work 2/Reading"))
     }
 
+    @Test func cookieNotesSayWhatWasLeftAlone() {
+        #expect(ArcImportCopy.cookieNotes(leftAlone: 0, google: 0, unchecked: 0).isEmpty)
+        #expect(ArcImportCopy.cookieNotes(leftAlone: 1, google: 0, unchecked: 0)
+                == ["1 cookie was left alone because you're already signed in there."])
+        let notes = ArcImportCopy.cookieNotes(leftAlone: 3, google: 5, unchecked: 2)
+        #expect(notes.count == 3)
+        #expect(notes[0].hasPrefix("3 cookies were left alone"))
+        #expect(notes[1] == "Google accounts aren't brought over: sign in to them again.")
+    }
+
     @Test func wordsForTheScreen() {
         #expect(ArcImportCopy.pinsSummary(sidebar()) == "1 favourite and 7 pinned tabs in 3 folders, from 2 spaces.")
         #expect(ArcImportCopy.pinsSummary(ArcSidebar()) == "Arc has none.")

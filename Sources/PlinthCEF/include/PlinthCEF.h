@@ -102,6 +102,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property NSInteger priority;
 @end
 
+/// Which cookie a profile has: host, name and path, never the value.
+@interface PCEFCookieKey : NSObject
+@property (copy) NSString *host;
+@property (copy) NSString *name;
+@property (copy) NSString *path;
+@end
+
 /// The site permissions and switches Lintel's Site Settings offers (Chromium's content settings).
 typedef NS_ENUM(NSInteger, PCEFSiteSetting) {
     PCEFSiteSettingCamera,
@@ -156,6 +163,9 @@ typedef NS_ENUM(NSInteger, PCEFSettingValue) {
 /// `completion` runs once on the main thread with how many Chromium accepted.
 - (void)storeCookies:(NSArray<PCEFCookie *> *)cookies completion:(void (^)(NSInteger stored))completion
     NS_SWIFT_NAME(storeCookies(_:completion:));
+/// Which cookies the profile has, without their values. `completion` runs once on the main thread, with
+/// nil when Chromium couldn't be asked (a profile that isn't ready, say).
+- (void)existingCookieKeys:(void (^)(NSArray<PCEFCookieKey *> * _Nullable keys))completion NS_SWIFT_NAME(existingCookieKeys(completion:));
 @end
 
 typedef NS_ENUM(NSInteger, PCEFOpenDisposition) {

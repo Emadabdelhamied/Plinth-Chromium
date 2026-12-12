@@ -558,6 +558,9 @@ static CefRefPtr<CefValue> CefValueFromNSObject(id object) {
 @implementation PCEFCookie
 @end
 
+@implementation PCEFCookieKey
+@end
+
 namespace {
 
 /// Counts Chromium's answers for one -storeCookies: call. Answers arrive on the UI thread.
@@ -581,6 +584,34 @@ private:
     NSInteger stored_ = 0;
     void (^completion_)(NSInteger);
     IMPLEMENT_REFCOUNTING(CookieBatch);
+};
+
+/// Collects each cookie's host, name and path (never the value). Chromium frees the visitor when it
+/// has seen them all, even when there are none, so that is when the answer goes out.
+class CookieKeys : public CefCookieVisitor {
+public:
+    explicit CookieKeys(void (^completion)(NSArray<PCEFCookieKey *> * _Nullable))
+        : completion_([completion copy]), keys_([NSMutableArray new]) {}
+    ~CookieKeys() override {
+        if (refused_) return;
+        void (^completion)(NSArray<PCEFCookieKey *> * _Nullable) = completion_;
+        NSArray<PCEFCookieKey *> *keys = keys_;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(keys); });
+    }
+    void Refused() { refused_ = true; }
+    bool Visit(const CefCookie &cookie, int, int, bool &) override {
+        PCEFCookieKey *key = [PCEFCookieKey new];
+        key.host = NSStringFromCef(CefString(&cookie.domain));
+        key.name = NSStringFromCef(CefString(&cookie.name));
+        key.path = NSStringFromCef(CefString(&cookie.path));
+        [keys_ addObject:key];
+        return true;
+    }
+private:
+    void (^completion_)(NSArray<PCEFCookieKey *> * _Nullable);
+    NSMutableArray<PCEFCookieKey *> *keys_;
+    bool refused_ = false;
+    IMPLEMENT_REFCOUNTING(CookieKeys);
 };
 
 class CookieAnswer : public CefSetCookieCallback {
@@ -703,6 +734,16 @@ private:
                                                    shared ? [source.host substringFromIndex:1] : source.host,
                                                    [source.path hasPrefix:@"/"] ? source.path : @"/"];
         if (!manager->SetCookie(CefFromNSString(url), cookie, new CookieAnswer(batch))) batch->Answer(false);
+    }
+}
+
+- (void)existingCookieKeys:(void (^)(NSArray<PCEFCookieKey *> * _Nullable))completion {
+    CefRefPtr<CefCookieManager> manager = _ready && _context ? _context->GetCookieManager(nullptr) : nullptr;
+    CefRefPtr<CookieKeys> visitor = new CookieKeys(completion);
+    // nil means "couldn't ask", so the caller stores nothing rather than overwrite.
+    if (!manager || !manager->VisitAllCookies(visitor)) {
+        visitor->Refused();
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
     }
 }
 

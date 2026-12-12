@@ -44,7 +44,7 @@ import PlinthSidebar
 /// sitestate [permission] · cleardata [history] [cookies] [cache] [lastHour|lastDay|lastWeek|allTime]
 ///
 /// Bookmarks, history, import, passwords and sync (DebugFeatureSteps.swift): bookmark · bookmarks · history ·
-/// bmstate · historycount · clearhistory · import <browser> · arcimport [pins tabs history bookmarks search signins passwords] · arcstate · pw add|list|answer|pending|delete|clear … ·
+/// bmstate · historycount · clearhistory · import <browser> · arcimport [pins tabs history bookmarks search signins passwords] · arcstate · cookieseed <host> <name> <value> · pw add|list|answer|pending|delete|clear … ·
 /// pwimport <browser> · pwcsv <file> · pwfocus <css> · pwtype <css> <text> · pwsubmit <css> · pwvalue <css> ·
 /// sync · syncon · syncoff · syncpeer · syncnow · shot <png> · settingsat <section> · settingssize <w> <h> ·
 /// otherapp open|cancel|ask (how a link for another app, such as System Settings, is answered; OtherApps.swift)

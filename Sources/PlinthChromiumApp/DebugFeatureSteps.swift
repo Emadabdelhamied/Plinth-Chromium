@@ -1,5 +1,6 @@
 import AppKit
 import PlinthBrowserImport
+import PlinthCEF
 import PlinthModel
 import PlinthPasswords
 import PlinthRules
@@ -48,6 +49,17 @@ extension DebugSteps {
             }
         case "arcimport", "arcstate":
             await arcStep(command, arg, app)
+        case "cookieseed":
+            // cookieseed <host> <name> <value>: puts a cookie into the default profile (scratch profiles only).
+            let p = arg.split(separator: " ").map(String.init)
+            guard app.isScratchProfile, p.count == 3 else { log("cookieseed: needs a scratch profile, host, name and value"); return true }
+            let cookie = PCEFCookie()
+            cookie.host = p[0]; cookie.name = p[1]; cookie.value = p[2]; cookie.path = "/"
+            cookie.sameSite = -1; cookie.priority = 1
+            let stored: Int = await withCheckedContinuation { done in
+                PCEFProfile.shared.whenReady { PCEFProfile.shared.storeCookies([cookie]) { done.resume(returning: $0) } }
+            }
+            log("cookieseed: stored=\(stored)")
         case "installed":
             log("installed: \(ImportService.installedSources(home: app.importHome).map(\.rawValue)) "
                 + ImportSource.allCases.map { "\($0.rawValue)=\(ImportService.profiles($0, home: app.importHome).map(\.name))" }.joined(separator: " "))
@@ -223,7 +235,8 @@ extension DebugSteps {
             // Passwords are imported by script on a scratch profile only.
             if !app.isScratchProfile { choices.passwords = false }
             let outcome = try await app.importArc(data, choices)
-            log("arc imported: \(outcome.sidebar) history=\(outcome.history) bookmarks=\(outcome.bookmarks) cookies=\(outcome.cookies)")
+            log("arc imported: \(outcome.sidebar) history=\(outcome.history) bookmarks=\(outcome.bookmarks) cookies=\(outcome.cookies) "
+                + "cookiesLeftAlone=\(outcome.cookiesLeftAlone) cookiesGoogle=\(outcome.cookiesGoogle)")
             let saved = outcome.passwords
             log("arc passwords: added=\(saved.added) duplicates=\(saved.duplicates) failed=\(saved.failed) skipped=\(saved.skipped) "
                 + "refused=\(outcome.passwordFailure != nil) summary=\(ArcImportCopy.summary(outcome))")

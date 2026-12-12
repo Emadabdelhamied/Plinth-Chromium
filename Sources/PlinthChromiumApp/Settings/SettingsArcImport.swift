@@ -61,7 +61,7 @@ struct ArcImportCard: View {
         }
         if data.cookieCount > 0 {
             option("Stay signed in", ArcImportCopy.counted(data.cookieCount, "cookie")
-                   + " from Arc. macOS asks for your Keychain password. Quit Arc first.", \.signIns, count: data.cookieCount)
+                   + " from Arc. Sites you're already signed in to are left alone, and Google accounts aren't brought over: you sign in to them again. macOS asks for your Keychain password. Quit Arc first.", \.signIns, count: data.cookieCount)
         }
         if data.loginCount > 0 {
             option("Saved passwords", ArcImportCopy.counted(data.loginCount, "password")
