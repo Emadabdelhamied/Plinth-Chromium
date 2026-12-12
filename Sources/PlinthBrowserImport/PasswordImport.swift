@@ -51,6 +51,26 @@ public struct FixedSafeStorage: SafeStorageKeyProviding {
     public func safeStoragePassword(service: String, account: String) throws(ImportFailure) -> Data { password }
 }
 
+/// Asks `keys` once for each Keychain item and repeats the answer, a refusal included, so one import
+/// that needs the same key twice shows one macOS prompt. Make one per import: it holds the key in memory.
+public final class RememberingSafeStorage: SafeStorageKeyProviding, @unchecked Sendable {
+    private let keys: SafeStorageKeyProviding
+    private let lock = NSLock()
+    private var answers: [[String]: Result<Data, ImportFailure>] = [:]
+
+    public init(_ keys: SafeStorageKeyProviding) { self.keys = keys }
+
+    public func safeStoragePassword(service: String, account: String) throws(ImportFailure) -> Data {
+        lock.lock(); defer { lock.unlock() }
+        if let answer = answers[[service, account]] { return try answer.get() }
+        let answer: Result<Data, ImportFailure>
+        do throws(ImportFailure) { answer = .success(try keys.safeStoragePassword(service: service, account: account)) }
+        catch { answer = .failure(error) }
+        answers[[service, account]] = answer
+        return try answer.get()
+    }
+}
+
 extension ImportService {
     /// True when reading `source`'s passwords directly makes macOS ask for Keychain access.
     public static func directPasswordsNeedKeychain(_ source: ImportSource) -> Bool { source.safeStorageItem != nil }

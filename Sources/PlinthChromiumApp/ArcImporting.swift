@@ -5,7 +5,7 @@ import PlinthModel
 import PlinthStore
 
 /// What to bring over from Arc. The search engine and sign-ins change how Plinth behaves, so they
-/// are off until asked for.
+/// are off until asked for. Saved passwords are on: people moving over expect them.
 struct ArcImportChoices: Equatable {
     var pins = true
     var openTabs = true
@@ -14,8 +14,10 @@ struct ArcImportChoices: Equatable {
     var searchEngine = false
     /// Cookies. Reading them makes macOS ask for the Keychain.
     var signIns = false
+    /// Saved passwords. These need the Keychain too.
+    var passwords = true
 
-    var isEmpty: Bool { !(pins || openTabs || history || bookmarks || searchEngine || signIns) }
+    var isEmpty: Bool { !(pins || openTabs || history || bookmarks || searchEngine || signIns || passwords) }
 }
 
 struct ArcImportOutcome: Equatable {
@@ -23,6 +25,9 @@ struct ArcImportOutcome: Equatable {
     var history = 0
     var bookmarks = 0
     var cookies = 0
+    var passwords = PasswordImportResult()
+    /// Why no passwords came over. Kept apart so it never hides what the rest of the import did.
+    var passwordFailure: String?
     var notes: [String] = []
 }
 
@@ -40,6 +45,8 @@ extension ChromiumApp {
         var outcome = ArcImportOutcome()
         var failures: [ImportFailure] = []
         let home = importHome
+        // Cookies and passwords are locked with the same key: ask macOS for it once.
+        let keys = RememberingSafeStorage(safeStorageKeys)
         let place = SpacesArcDestination(app: self, data: data, window: arcImportWindow)
 
         if choices.pins || choices.openTabs {
@@ -92,7 +99,6 @@ extension ChromiumApp {
         }
 
         if choices.signIns {
-            let keys = safeStorageKeys
             let read = await Task.detached { () -> Result<ImportedCookies, ImportFailure> in
                 do throws(ImportFailure) { return .success(try ImportService.cookies(from: .arc, home: home, keys: keys)) }
                 catch { return .failure(error) }
@@ -115,9 +121,26 @@ extension ChromiumApp {
             }
         }
 
+        // After the sidebar, so the spaces' profiles exist.
+        if choices.passwords {
+            let read = await Task.detached { () -> Result<[ImportedLogin], ImportFailure> in
+                do throws(ImportFailure) { return .success(try ImportService.passwords(from: .arc, home: home, keys: keys)) }
+                catch { return .failure(error) }
+            }.value
+            switch read {
+            case .success(let logins):
+                outcome.passwords = self.passwords.save(imported: logins) { place.profile(forFolder: $0.profile) }
+                let saved = outcome.passwords
+                if saved.failed > 0 { outcome.notes.append("\(ArcImportCopy.counted(saved.failed, "password")) couldn't be saved to the Keychain.") }
+                if saved.skipped > 0 { outcome.notes.append("\(ArcImportCopy.counted(saved.skipped, "saved password")) without a website Lintel can use \(saved.skipped == 1 ? "was" : "were") left out.") }
+            case .failure(let failure):
+                outcome.passwordFailure = "Passwords weren't imported. " + failure.message
+            }
+        }
+
         // Nothing at all came over: report why rather than an empty success.
-        if let first = failures.first, !outcome.sidebar.addedAnything, outcome.history == 0, outcome.bookmarks == 0,
-           outcome.cookies == 0 {
+        if let first = failures.first, outcome.passwordFailure == nil, !outcome.sidebar.addedAnything, outcome.history == 0,
+           outcome.bookmarks == 0, outcome.cookies == 0, outcome.passwords.added + outcome.passwords.duplicates == 0 {
             throw first
         }
         return outcome
@@ -175,8 +198,14 @@ enum ArcImportCopy {
         if s.bookmarked + outcome.bookmarks > 0 { parts.append(counted(s.bookmarked + outcome.bookmarks, "bookmark")) }
         if outcome.history > 0 { parts.append(counted(outcome.history, "history entry", "history entries")) }
         if outcome.cookies > 0 { parts.append(counted(outcome.cookies, "cookie")) }
-        if parts.isEmpty { return "Nothing new to import: Lintel already has it." }
-        return "Imported \(list(parts))."
+        let passwords = outcome.passwords
+        if passwords.added > 0 { parts.append(counted(passwords.added, "password")) }
+        let already = passwords.duplicates == 0 ? nil
+            : "\(counted(passwords.duplicates, "password")) \(passwords.duplicates == 1 ? "was" : "were") already there."
+        // A refused password read says so itself: don't claim Lintel already has everything.
+        let main = !parts.isEmpty ? "Imported \(list(parts))."
+            : outcome.passwordFailure == nil ? "Nothing new to import: Lintel already has it." : nil
+        return [main, already].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Says where things went, and everything that didn't come over as it was.

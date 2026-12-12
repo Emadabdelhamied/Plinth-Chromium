@@ -30,7 +30,7 @@ private struct NoKeychain: SafeStorageKeyProviding {
 
 /// Plain-language statement of where imported bookmarks end up.
 enum ImportCopy {
-    static let bookmarksExplanation = "Bookmarks and history from the other browsers on this Mac. Imported bookmarks are added to Bookmarks, in a folder named for the browser, keeping their folders. Open them with ⌥⌘B. Passwords are imported in Passwords."
+    static let bookmarksExplanation = "Bookmarks and history from the other browsers on this Mac. Imported bookmarks are added to Bookmarks, in a folder named for the browser, keeping their folders. Open them with ⌥⌘B. Passwords are imported in Passwords; Arc's can also come over here."
 }
 
 struct ImportSettingsView: View {

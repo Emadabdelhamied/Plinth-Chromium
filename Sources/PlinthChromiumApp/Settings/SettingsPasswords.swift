@@ -369,22 +369,10 @@ private struct PasswordImportCards: View {
             case .success(let imported):
                 // Arc's profiles go to the Plinth profiles its spaces were imported with; everything
                 // else goes to the profile this page is showing.
-                var byProfile: [ProfileID?: [Login]] = [:]
-                var usable = 0
-                for item in imported {
-                    guard let origin = WebOrigin(url: item.url) else { continue }
-                    let profile = source == .arc ? app.arcProfile(forFolder: item.profile) : app.passwords.shownProfile
-                    byProfile[profile, default: []].append(Login(origin: origin, username: item.username, password: item.password,
-                                                                 created: item.created ?? Date()))
-                    usable += 1
+                let saved = app.passwords.save(imported: imported) {
+                    source == .arc ? app.arcProfile(forFolder: $0.profile) : app.passwords.shownProfile
                 }
-                var added = 0, duplicates = 0, failed = 0
-                for (profile, logins) in byProfile {
-                    let merged = app.passwords.vault(for: profile).merge(logins)
-                    added += merged.added; duplicates += merged.duplicates; failed += merged.failed
-                }
-                app.passwords.model.reload()
-                report(added: added, duplicates: duplicates, failed: failed, skipped: imported.count - usable,
+                report(added: saved.added, duplicates: saved.duplicates, failed: saved.failed, skipped: saved.skipped,
                        from: source.displayName)
             }
         }

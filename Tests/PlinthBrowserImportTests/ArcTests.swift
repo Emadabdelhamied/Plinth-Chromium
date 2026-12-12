@@ -377,6 +377,39 @@ enum ArcFixture {
         }
     }
 
+    private func makeCookiesAndLogin() -> FakeHome {
+        let home = FakeHome()
+        let profile = home.root(.arc).appendingPathComponent("Default")
+        write(profile, [Row(host: "a.example", name: "n", blob: blob("v", host: "a.example"))])
+        writeLoginData(profile, rows: [("https://site.example/", "me", "secret")])
+        return home
+    }
+
+    @Test func cookiesAndPasswordsInOneImportAskTheKeychainOnce() throws {
+        let home = makeCookiesAndLogin()
+        let keys = RecordingKeys()
+        let remembered = RememberingSafeStorage(keys)
+        #expect(try ImportService.cookies(from: .arc, home: home.url, keys: remembered).cookies.count == 1)
+        #expect(try ImportService.passwords(from: .arc, home: home.url, keys: remembered).count == 1)
+        #expect(keys.asked == ["Arc Safe Storage|Arc"])
+    }
+
+    @Test func aRefusalIsNotAskedAboutAgain() {
+        final class Refusing: SafeStorageKeyProviding, @unchecked Sendable {
+            var asked = 0
+            func safeStoragePassword(service: String, account: String) throws(ImportFailure) -> Data {
+                asked += 1
+                throw ImportFailure(kind: .permissionDenied, message: "Refused.")
+            }
+        }
+        let home = makeCookiesAndLogin()
+        let keys = Refusing()
+        let remembered = RememberingSafeStorage(keys)
+        #expect(throws: ImportFailure.self) { _ = try ImportService.cookies(from: .arc, home: home.url, keys: remembered) }
+        #expect(throws: ImportFailure.self) { _ = try ImportService.passwords(from: .arc, home: home.url, keys: remembered) }
+        #expect(keys.asked == 1)
+    }
+
     @Test func nothingEncryptedMeansNoKeychainPrompt() throws {
         let home = FakeHome()
         write(home.root(.arc).appendingPathComponent("Default"), [Row(host: "a.example", name: "n", plain: "v")])

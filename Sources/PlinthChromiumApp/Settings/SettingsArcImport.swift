@@ -63,9 +63,10 @@ struct ArcImportCard: View {
             option("Stay signed in", ArcImportCopy.counted(data.cookieCount, "cookie")
                    + " from Arc. macOS asks for your Keychain password. Quit Arc first.", \.signIns, count: data.cookieCount)
         }
-        SettingsDivider()
-        SettingsNote(text: data.loginCount == 0 ? "Arc has no saved passwords on this Mac."
-                     : ArcImportCopy.counted(data.loginCount, "saved password") + ": import \(data.loginCount == 1 ? "it" : "them") in Passwords.")
+        if data.loginCount > 0 {
+            option("Saved passwords", ArcImportCopy.counted(data.loginCount, "password")
+                   + " from Arc. macOS asks for Keychain access: choose Allow.", \.passwords, count: data.loginCount)
+        }
         SettingsDivider()
         HStack(spacing: 12) {
             SettingsButton(title: running ? "Importing…" : "Import…", style: .accent) { start(data) }
@@ -76,7 +77,9 @@ struct ArcImportCard: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         if let outcome {
             SettingsDivider()
-            SettingsNote(text: ArcImportCopy.summary(outcome), tone: .good)
+            let summary = ArcImportCopy.summary(outcome)
+            if !summary.isEmpty { SettingsNote(text: summary, tone: .good) }
+            if let problem = outcome.passwordFailure { SettingsNote(text: problem, tone: .error) }
             ForEach(outcome.notes, id: \.self) { SettingsNote(text: $0) }
         }
         if let failure {
@@ -137,6 +140,7 @@ struct ArcImportCard: View {
         c.bookmarks = c.bookmarks && data.bookmarkCount > 0
         c.searchEngine = c.searchEngine && data.searchEngine.map { $0.engine != app.settings.value.searchEngine } == true
         c.signIns = c.signIns && data.cookieCount > 0
+        c.passwords = c.passwords && data.loginCount > 0
         return c
     }
 

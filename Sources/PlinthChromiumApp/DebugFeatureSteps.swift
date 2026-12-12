@@ -194,6 +194,10 @@ extension DebugSteps {
                 + "bookmarkFolders=\(app.bookmarks.folders.count) history=\(store.history.count) "
                 + "loadedPages=\(pages.filter { app.pool.existing($0.id) != nil }.count) "
                 + "search=\(app.settings.value.searchEngine.kind.rawValue)")
+            if app.isScratchProfile {
+                let logins = ([nil] + store.profiles.map { Optional($0.id) }).map { (try? app.passwords.vault(for: $0).list().count) ?? 0 }
+                log("arcstate: savedLoginsByProfile=\(logins)")
+            }
             return
         }
         do throws(ImportFailure) {
@@ -213,10 +217,16 @@ extension DebugSteps {
             if !words.isEmpty {
                 choices = ArcImportChoices(pins: words.contains("pins"), openTabs: words.contains("tabs"),
                                            history: words.contains("history"), bookmarks: words.contains("bookmarks"),
-                                           searchEngine: words.contains("search"), signIns: words.contains("signins"))
+                                           searchEngine: words.contains("search"), signIns: words.contains("signins"),
+                                           passwords: words.contains("passwords"))
             }
+            // Passwords are imported by script on a scratch profile only.
+            if !app.isScratchProfile { choices.passwords = false }
             let outcome = try await app.importArc(data, choices)
             log("arc imported: \(outcome.sidebar) history=\(outcome.history) bookmarks=\(outcome.bookmarks) cookies=\(outcome.cookies)")
+            let saved = outcome.passwords
+            log("arc passwords: added=\(saved.added) duplicates=\(saved.duplicates) failed=\(saved.failed) skipped=\(saved.skipped) "
+                + "refused=\(outcome.passwordFailure != nil) summary=\(ArcImportCopy.summary(outcome))")
         } catch {
             log("\(command) failed: \(error.message)")
         }
